@@ -23,7 +23,7 @@ progress:
 
 **Core Value:** Accurately evaluate student code against any instructor-defined rubric using a modular, rubric-agnostic pipeline of specialized SLM agents — where every evaluation is reproducible, evidence-based, and debugging is straightforward.
 
-**Current Focus:** Milestones v1.0 + v2.0 + v3.0 complete — planning v4.0 (Human-in-the-Loop Review)
+**Current Focus:** All 4 milestones (v1.0–v4.0) complete — planning next milestone
 
 ---
 
@@ -251,14 +251,13 @@ None.
 
 ### Next Steps
 
-- Create PR via GitHub UI: `v4.0-hitl-review` → `main`
-- Run `/gsd-complete-milestone` to archive v4.0
-- Next milestone planning (v5.0) if applicable
+- ✅ v4.0 archived and tagged (v4.0)
+- Start next milestone planning
 
 ---
 
-*Last updated: 2026-07-22 (v4.0 shipped)*
+*Last updated: 2026-07-28 (v4.0 archived)*
 
 ## Operator Next Steps
 
-- Start the next milestone with /gsd-new-milestone
+- Start the next milestone with `/gsd-new-milestone`

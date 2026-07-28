@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from .auth_service import AuthService
 from .evaluation.pipeline_service import PipelineService
 from .report_service import ReportService
 from .repository_service import RepositoryService
@@ -17,6 +18,7 @@ class ServiceContainer:
     reports: ReportService
     rubrics: RubricService
     reviews: ReviewService
+    auth: AuthService
 
     @classmethod
     def build(cls, root: Path):
@@ -29,4 +31,5 @@ class ServiceContainer:
         except Exception as exc:
             raise RuntimeError(f"Failed to initialize PipelineService: {exc}") from exc
         reviews = ReviewService()
-        return cls(sessions, repositories, pipeline, ReportService(root, repositories), rubrics, reviews)
+        auth = AuthService()
+        return cls(sessions, repositories, pipeline, ReportService(root, repositories), rubrics, reviews, auth)

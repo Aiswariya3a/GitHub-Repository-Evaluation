@@ -50,30 +50,30 @@ None deferred.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| CSV-01 | — | Pending |
-| CSV-02 | — | Pending |
-| CSV-03 | — | Pending |
-| CSV-04 | — | Pending |
-| CSV-05 | — | Pending |
-| CSV-06 | — | Pending |
-| AUTH-01 | — | Pending |
-| AUTH-02 | — | Pending |
-| AUTH-03 | — | Pending |
-| AUTH-04 | — | Pending |
-| AUTH-05 | — | Pending |
-| AUTH-06 | — | Pending |
-| AUTH-07 | — | Pending |
-| AUTH-08 | — | Pending |
-| JOB-01 | — | Pending |
-| JOB-02 | — | Pending |
-| JOB-03 | — | Pending |
-| JOB-04 | — | Pending |
-| JOB-05 | — | Pending |
+| CSV-01 | Phase 15 | Pending |
+| CSV-02 | Phase 15 | Pending |
+| CSV-03 | Phase 15 | Pending |
+| CSV-04 | Phase 15 | Pending |
+| CSV-05 | Phase 15 | Pending |
+| CSV-06 | Phase 15 | Pending |
+| AUTH-01 | Phase 14 | Pending |
+| AUTH-02 | Phase 14 | Pending |
+| AUTH-03 | Phase 14 | Pending |
+| AUTH-04 | Phase 14 | Pending |
+| AUTH-05 | Phase 14 | Pending |
+| AUTH-06 | Phase 14 | Pending |
+| AUTH-07 | Phase 14 | Pending |
+| AUTH-08 | Phase 14 | Pending |
+| JOB-01 | Phase 16 | Pending |
+| JOB-02 | Phase 16 | Pending |
+| JOB-03 | Phase 16 | Pending |
+| JOB-04 | Phase 16 | Pending |
+| JOB-05 | Phase 16 | Pending |
 
 **Coverage:**
 - v1 requirements: 19 total
-- Mapped to phases: 0
-- Unmapped: 19
+- Mapped to phases: 19
+- Unmapped: 0 ✓
 
 ---
 

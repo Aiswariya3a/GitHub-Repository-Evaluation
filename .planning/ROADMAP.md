@@ -8,6 +8,7 @@
 - ✅ **v2.0 Frontend Dashboard** — Phase 5 (shipped 2026-07-13)
 - ✅ **v3.0 Executive AI Dashboard & Async Evaluation** — Phases 6-10 (shipped 2026-07-18)
 - ✅ **v4.0 Human-in-the-Loop Review** — Phases 11-13 (shipped 2026-07-28)
+- 🚧 **v5.0 Bulk Import, Auth & Backend Optimization** — Phases 14-16 (in progress)
 
 ## Phases
 
@@ -51,6 +52,15 @@
 
 </details>
 
+<details open>
+<summary>🚧 v5.0 Bulk Import, Auth & Backend Optimization (Phases 14-16) — IN PROGRESS</summary>
+
+- [ ] Phase 14: Multi-Instructor Accounts & RBAC (0 plans)
+- [ ] Phase 15: Bulk CSV Import with Preview & Error Handling (0 plans)
+- [ ] Phase 16: Backend Evaluation Optimization (0 plans)
+
+</details>
+
 ## Progress
 
 | Phase | Milestone | Plans Complete | Status | Completed |
@@ -68,6 +78,9 @@
 | 11. HITL Data Model & Backend | v4.0 | 2/2 | Complete | 2026-07-18 |
 | 12. Review Dashboard & UI | v4.0 | 2/2 | Complete | 2026-07-18 |
 | 13. Audit Trail, Badges & Roles | v4.0 | 2/2 | Complete | 2026-07-21 |
+| 14. Multi-Instructor Accounts | v5.0 | 0/0 | Planning | — |
+| 15. Bulk CSV Import | v5.0 | 0/0 | Planning | — |
+| 16. Backend Optimization | v5.0 | 0/0 | Planning | — |
 
 ## Coverage Map
 

@@ -70,7 +70,9 @@ All 45 v1 requirements implemented and verified. v2.0 frontend dashboard fully e
 
 ### Active
 
-No active requirements remain. Next milestone (v5.0) will define new requirements.
+- [ ] **Bulk CSV import** — Download template, upload CSV with preview, inline error+retry
+- [ ] **Multi-instructor accounts** — Flask-Login integration, roles (admin/instructor), login/logout
+- [ ] **Backend optimization** — Evaluation cancellation, retry logic, async job lifecycle improvements
 
 ### Out of Scope
 
@@ -96,16 +98,14 @@ Shipped v4.0 Human-in-the-Loop Review on top of v1.0 + v2.0 + v3.0. Four milesto
 
 Prior codebase mapping at `.planning/codebase/` documents the full architecture, stack, conventions, and concerns.
 
-## Next Milestone Goals
+## Current Milestone: v5.0 Bulk Import, Auth & Backend Optimization
 
-The v1.0 pipeline, v2.0 dashboard, v3.0 Executive Dashboard, and v4.0 HITL Review are all fully shipped. All 13 phases across 4 milestones are complete.
+**Goal:** Scale the evaluation platform for multi-user deployment with batch import workflows, user authentication, and a robust async evaluation backend.
 
-Potential next milestones could include:
-- Local LLM upgrade (new SLM models: Qwen3-Coder, DeepSeek-Coder, etc.)
-- Additional capability agents (Documentation Analysis, Complexity Analysis)
-- Performance benchmarks and optimization
-- Containerization for deployment
-- Multi-language parsing via tree-sitter
+**Target features:**
+- Bulk CSV import with template download, preview, and inline error+retry
+- Multi-instructor accounts with roles (Flask-Login, login/logout, session ownership)
+- Backend optimization — evaluation cancellation, retry logic, async job lifecycle improvements
 
 ## Constraints
 
@@ -156,4 +156,4 @@ This document evolves at phase transitions and milestone boundaries.
 - **v4.0 shipped:** Human-in-the-Loop Review archived. 3 phases (11-13), 6 plans, 27 commits. 48 files changed, +11,894 lines. 5 new Key Decisions recorded.
 
 ---
-*Last updated: 2026-07-28 after v4.0 milestone*
+*Last updated: 2026-07-28 after starting v5.0 milestone*

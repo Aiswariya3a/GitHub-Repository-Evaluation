@@ -1,4 +1,5 @@
 from flask import Blueprint, flash, jsonify, redirect, render_template, request, url_for
+from flask_login import login_required, current_user
 
 from services.session_service import VALID_STATUSES
 from .common import services, session_context
@@ -6,18 +7,23 @@ from .common import services, session_context
 session_controller = Blueprint("session", __name__)
 
 @session_controller.get("/")
+@login_required
 def dashboard(): return render_template("overview.html", title="Dashboard")
 
 @session_controller.get("/sessions")
+@login_required
 def sessions_page(): return render_template("dashboard.html", title="Evaluation Sessions")
 
 @session_controller.get("/reports")
+@login_required
 def reports_page(): return render_template("reports.html", title="Reports")
 
 @session_controller.get("/reviews")
+@login_required
 def reviews_page(): return render_template("reviews.html", title="Reviews")
 
 @session_controller.get("/audit")
+@login_required
 def audit_page():
     logs = services().reviews.get_all_audit_logs()
     actions = services().reviews.get_distinct_actions()
@@ -25,32 +31,44 @@ def audit_page():
     return render_template("audit.html", title="Audit Log", logs=logs, actions=actions, sessions=sessions_list)
 
 @session_controller.get("/analytics")
+@login_required
 def analytics_page(): return render_template("analytics.html", title="Analytics")
 
 @session_controller.get("/settings")
+@login_required
 def settings_page(): return render_template("settings.html", title="Settings")
 
 @session_controller.get("/sessions/<session_id>")
+@login_required
 def detail(session_id):
     session, repositories, summary, plagiarism = session_context(session_id)
     return render_template("session.html", title=session["name"], session=session, repositories=repositories, summary=summary, plagiarism=plagiarism)
 
 @session_controller.get("/api/sessions")
-def list_api(): return jsonify(services().sessions.list_sessions())
+@login_required
+def list_api():
+    if current_user.is_admin():
+        sessions = services().sessions.list_sessions()
+    else:
+        sessions = services().sessions.list_sessions(current_user.id, False)
+    return jsonify(sessions)
 
 @session_controller.post("/api/sessions")
+@login_required
 def create_api():
     payload = request.get_json(silent=True) or {}
     try: return jsonify(services().sessions.create_session(payload.get("name", ""), payload.get("description", ""), payload.get("rubric_version_id"))), 201
     except ValueError as exc: return jsonify(error=str(exc)), 400
 
 @session_controller.get("/api/sessions/<session_id>")
+@login_required
 def detail_api(session_id):
     session, repositories, summary, plagiarism = session_context(session_id)
     return jsonify(session=session, repositories=repositories, summary=summary,
                    plagiarism=plagiarism, insights=services().repositories.session_insights(session_id))
 
 @session_controller.get("/api/dashboard")
+@login_required
 def dashboard_api():
     data = services().repositories.dashboard()
     svc = services().reviews
@@ -68,6 +86,7 @@ def dashboard_api():
     return jsonify(data)
 
 @session_controller.get("/api/audit")
+@login_required
 def audit_api():
     session_id = request.args.get("session_id")
     action = request.args.get("action")
@@ -75,6 +94,7 @@ def audit_api():
     return jsonify(logs=logs)
 
 @session_controller.get("/api/system/status")
+@login_required
 def system_status_api():
     import os, platform, sys
     from datetime import datetime
@@ -125,6 +145,7 @@ def system_status_api():
     })
 
 @session_controller.patch("/api/sessions/<session_id>")
+@login_required
 def update_api(session_id):
     payload = request.get_json(silent=True) or {}
     try:
@@ -133,6 +154,7 @@ def update_api(session_id):
     except ValueError as exc: return jsonify(error=str(exc), allowed_statuses=sorted(VALID_STATUSES)), 400
 
 @session_controller.delete("/api/sessions/<session_id>")
+@login_required
 def delete_api(session_id):
     return ("", 204) if services().sessions.delete_session(session_id) else (jsonify(error="Session not found."), 404)
 

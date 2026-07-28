@@ -1,6 +1,7 @@
 import json
 
 from flask import abort, current_app
+from flask_login import current_user
 
 
 def services(): return current_app.extensions["services"]
@@ -40,6 +41,8 @@ def _batch_commit_counts(repository_ids):
 def session_context(session_id):
     container = services(); session = container.sessions.get_session(session_id)
     if not session: abort(404)
+    if not container.sessions.can_access(session_id, current_user.id, current_user.is_admin()):
+        abort(403)
     rows = []
     for repository in container.repositories.list_repositories(session_id):
         repo_data = repository["repo_data"]; evaluation = repository["evaluation_data"].get("evaluation", {})

@@ -7,7 +7,7 @@
 - ✅ **v1.0 SLM Pipeline Replacement** — Phases 1-4 (shipped 2026-07-12)
 - ✅ **v2.0 Frontend Dashboard** — Phase 5 (shipped 2026-07-13)
 - ✅ **v3.0 Executive AI Dashboard & Async Evaluation** — Phases 6-10 (shipped 2026-07-18)
-- 🔲 **v4.0 Human-in-the-Loop Review** — Phases 11-13 (in planning)
+- ✅ **v4.0 Human-in-the-Loop Review** — Phases 11-13 (shipped 2026-07-28)
 
 ## Phases
 
@@ -43,7 +43,7 @@
 </details>
 
 <details>
-<summary>🔲 v4.0 Human-in-the-Loop Review (Phases 11-13) — IN PLANNING</summary>
+<summary>✅ v4.0 Human-in-the-Loop Review (Phases 11-13) — SHIPPED 2026-07-28</summary>
 
 - [x] Phase 11: HITL Data Model & Backend — Review queue schema, API endpoints, backend services — completed 2026-07-18
 - [x] Phase 12: Review Dashboard & UI — Reviewer dashboard, review workflow interface, score override controls — shipped 2026-07-18
@@ -90,4 +90,4 @@ Full milestone details:
 - [v1.0 SLM Pipeline Replacement](milestones/v1.0-ROADMAP.md)
 - [v2.0 Frontend Dashboard](milestones/v2.0-ROADMAP.md)
 - [v3.0 Executive AI Dashboard & Async Evaluation](milestones/v3.0-ROADMAP.md)
-- [v4.0 Human-in-the-Loop Review](milestones/v4.0-ROADMAP.md) *(in progress)*
+- [v4.0 Human-in-the-Loop Review](milestones/v4.0-ROADMAP.md) *(shipped 2026-07-28)*

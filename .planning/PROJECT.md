@@ -10,15 +10,15 @@ Accurately evaluate student code against any instructor-defined rubric using a m
 
 ## Current State
 
-**Shipped:** v3.0 — Executive AI Dashboard & Async Evaluation (2026-07-18)
-**Total shipped:** v1.0 SLM Pipeline (2026-07-12) + v2.0 Frontend Dashboard (2026-07-13) + v3.0 Executive Dashboard (2026-07-18)
-**Phases:** 10 phases (5 planned + 5 direct-ship), 16 plans + 15 commits
+**Shipped:** v4.0 — Human-in-the-Loop Review (2026-07-28)
+**Total shipped:** v1.0 SLM Pipeline (2026-07-12) + v2.0 Frontend Dashboard (2026-07-13) + v3.0 Executive Dashboard (2026-07-18) + v4.0 HITL Review (2026-07-28)
+**Phases:** 13 phases across 4 milestones, 22 plans + 15 direct commits
 **Tests:** 110 passing (2 integration gated)
-**Commits:** 15 for v3.0 (61 files changed, +5,411 lines)
-**Architecture:** Multi-agent SLM pipeline with Ollama + Flask frontend dashboard (async evaluation)
+**Commits:** 27 for v4.0 (48 files changed, +11,894 lines)
+**Architecture:** Multi-agent SLM pipeline with Ollama + Flask frontend dashboard (async evaluation, HITL review workflow)
 **Tech stack:** Python 3.11+, PostgreSQL, Ollama, Flask, pytest, Vanilla JS
 
-All 45 v1 requirements implemented and verified. v2.0 frontend dashboard fully enhanced. v3.0 added async non-blocking evaluation with real-time progress tracking, collaboration analytics (equity waterfall, contributor profiles, network graph), redesigned Code Quality tab as an AI Assessment Report, Executive AI Dashboard Overview tab with grade letter presentation, Settings page with system diagnostics, light mode theme, command palette (Ctrl+K), dynamic repo avatars, and a simplified dashboard for non-technical evaluators. The old monolithic Gemini-based evaluation engine has been fully replaced with a modular pipeline supporting parallel agent execution, deterministic score aggregation, and file-based recovery.
+All 45 v1 requirements implemented and verified. v2.0 frontend dashboard fully enhanced. v3.0 added async evaluation, collaboration analytics, and executive dashboard redesign. v4.0 added a full human-in-the-loop review workflow — review queue with auto-queuing on low-confidence evaluations, score override controls with reasoning, audit trail, visual review badges across the dashboard, and a dedicated audit log page with filtering.
 
 ## Requirements
 
@@ -57,9 +57,20 @@ All 45 v1 requirements implemented and verified. v2.0 frontend dashboard fully e
 - ✓ Feedback Agent summary field with retry and fallback synthesis — v3.0
 - ✓ Global UX enhancements (font size increase, Ctrl+K palette, repo avatars, skeleton states) — v3.0
 
+**v4.0 — Human-in-the-Loop Review:**
+- ✓ HITL database schema (review_queue, score_overrides, audit_log) with 7 indexes and CHECK constraints — v4.0
+- ✓ Repository layer (ReviewQueueRepository, ScoreOverrideRepository, AuditLogRepository) — v4.0
+- ✓ ReviewService with queue management, score overrides, and audit trail — v4.0
+- ✓ 6 REST API endpoints under /api/reviews/ for all review operations — v4.0
+- ✓ Auto-queue on evaluation completion for low-confidence repositories — v4.0
+- ✓ Review dashboard page with stats grid, session/status filters, and data table — v4.0
+- ✓ Review panel on repository detail with score override controls and audit trail timeline — v4.0
+- ✓ Dashboard and leaderboard review badges ("✓ Reviewed") — v4.0
+- ✓ Audit log page with color-coded action badges and filtering — v4.0
+
 ### Active
 
-No active requirements remain. Next milestone (v4.0) will define new requirements.
+No active requirements remain. Next milestone (v5.0) will define new requirements.
 
 ### Out of Scope
 
@@ -73,25 +84,23 @@ No active requirements remain. Next milestone (v4.0) will define new requirement
 
 ## Context
 
-Shipped v3.0 Executive AI Dashboard & Async Evaluation on top of v1.0 + v2.0. Three milestones complete. Current codebase:
+Shipped v4.0 Human-in-the-Loop Review on top of v1.0 + v2.0 + v3.0. Four milestones complete. Current codebase:
 
 - **Language:** Python 3.11+, Vanilla JavaScript (ES6)
-- **Database:** PostgreSQL with 3 migrations + schema additions for progress tracking, rich GitHub metadata
+- **Database:** PostgreSQL with schema additions for HITL (review_queue, score_overrides, audit_log tables + 7 indexes)
 - **SLM runtime:** Ollama with Qwen2.5-Coder 3B (code) and Phi-4 Mini (reasoning)
 - **Tests:** 110 passing (100 non-integration + 10 _set_nested + 2 integration gated)
-- **Architecture:** Modular pipeline: ingestion → 3 parallel capability agents → rubric evaluation → aggregation → feedback → persistence (async, non-blocking with background threads)
-- **Frontend:** Flask templates with 6 extracted JS files (common.js, session.js, dashboard.js, repository.js, reports.js, settings.js), organized CSS (light + dark mode via data-theme), command palette, dynamic repo avatars, no framework dependency
-- **Key design decisions:** Background thread async evaluation, progress polling, collaboration analytics equity waterfall, grade letter (A-F) overview, AI Assessment Report terminology, CSS custom properties for theming, common.js `window.*` shared utilities
+- **Architecture:** Modular pipeline: ingestion → 3 parallel capability agents → rubric evaluation → aggregation → feedback → persistence (async, non-blocking with background threads) + HITL review workflow
+- **Frontend:** Flask templates with 8 extracted JS files (common.js, session.js, dashboard.js, repository.js, reports.js, settings.js, reviews.js, review_detail.js), organized CSS (light + dark mode via data-theme), command palette, dynamic repo avatars, no framework dependency
+- **Key design decisions:** Auto-queue on evaluation completion (best-effort, non-blocking), append-only audit_log, review panel with per-criterion override inputs, audit trail timeline on repository detail
 
 Prior codebase mapping at `.planning/codebase/` documents the full architecture, stack, conventions, and concerns.
 
 ## Next Milestone Goals
 
-The v1.0 pipeline + v2.0 dashboard + v3.0 Executive Dashboard are all fully shipped. Next milestone:
+The v1.0 pipeline, v2.0 dashboard, v3.0 Executive Dashboard, and v4.0 HITL Review are all fully shipped. All 13 phases across 4 milestones are complete.
 
-- **v4.0 — Human-in-the-Loop Review** — dashboard review queue, instructor+admin review, low-confidence flagging, manual score overrides with reasoning notes, full audit trail, visual badges + report notes
-
-Future milestones could also include:
+Potential next milestones could include:
 - Local LLM upgrade (new SLM models: Qwen3-Coder, DeepSeek-Coder, etc.)
 - Additional capability agents (Documentation Analysis, Complexity Analysis)
 - Performance benchmarks and optimization
@@ -132,6 +141,10 @@ Future milestones could also include:
 | Light mode via CSS custom properties + data-theme | Clean separation, no CSS preprocessor, instant toggle | ✓ Good — works across all pages |
 | Grade letter (A-F) on Overview | Faculty evaluators need at-a-glance scoring | ✓ Good — immediately useful |
 | Code Quality → "AI Assessment Report" | Faculty evaluators prefer "assessment" over "quality" | ✓ Good — better terminology fit |
+| Append-only audit_log (no updated_at) | Audit trail entries must never be modified or deleted | ✓ Good — data integrity |
+| Best-effort auto-queue (try/except) | Queue failures must never block evaluation completion | ✓ Good — resilient pipeline |
+| ON CONFLICT omitted on review_queue INSERT | Application-layer duplicate handling; DB UNIQUE constraint as safety net | ✓ Good — consistent with existing patterns |
+| needs_review computed inline in session_context() | Same try/except pattern as has_low_confidence | ✓ Good — consistent error handling |
 
 ## Evolution
 
@@ -140,6 +153,7 @@ This document evolves at phase transitions and milestone boundaries.
 - **v1.0 shipped:** All 45 requirements moved to Validated. Full review completed. Core Value confirmed correct. Out of Scope audit passed.
 - **v2.0 shipped:** Frontend Dashboard archived. 5 UI items added to Validated. 6 new Key Decisions recorded.
 - **v3.0 shipped:** Executive AI Dashboard & Async Evaluation archived. 53 requirements documented retroactively. 5 logical phases (6-10) shipped directly as 15 commits. 6 new Key Decisions recorded.
+- **v4.0 shipped:** Human-in-the-Loop Review archived. 3 phases (11-13), 6 plans, 27 commits. 48 files changed, +11,894 lines. 5 new Key Decisions recorded.
 
 ---
-*Last updated: 2026-07-18 after v3.0 milestone audit*
+*Last updated: 2026-07-28 after v4.0 milestone*

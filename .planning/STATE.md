@@ -2,13 +2,14 @@
 gsd_state_version: 1.0
 milestone: v3.0
 milestone_name: Executive AI Dashboard & Async Evaluation
-status: completed
-last_updated: "2026-07-22T00:00:00.000Z"
+status: Awaiting next milestone
+last_updated: "2026-07-28T03:55:18.280Z"
+last_activity: 2026-07-28 — Milestone v4.0 completed and archived
 progress:
-  total_phases: 6
-  completed_phases: 6
-  total_plans: 16
-  completed_plans: 16
+  total_phases: 7
+  completed_phases: 7
+  total_plans: 18
+  completed_plans: 18
   percent: 100
 ---
 
@@ -28,20 +29,10 @@ progress:
 
 ## Current Position
 
-**Status:** v4.0 shipped to branch `v4.0-hitl-review` (2026-07-22)
-
-Milestones:
-
-- ✅ v1.0 — SLM Pipeline Replacement (Phases 1-4, 12 plans)
-- ✅ v2.0 — Frontend Dashboard (Phase 5, 4 plans)
-- ✅ v3.0 — Executive AI Dashboard & Async Evaluation (Phases 6-10, 15 direct commits)
-- 🔄 v4.0 — Human-in-the-Loop Review (Phase 11 complete, Phases 12-13 remaining)
-
-**v4.0 Progress:** 6/6 plans complete (Phases 11-13 all complete)
-
-**Next:** All v4.0 phases complete — ready for /gsd-complete-milestone
-
----
+Phase: Milestone v4.0 complete
+Plan: —
+Status: Awaiting next milestone
+Last activity: 2026-07-28 — Milestone v4.0 completed and archived
 
 ## Performance Metrics
 
@@ -267,3 +258,7 @@ None.
 ---
 
 *Last updated: 2026-07-22 (v4.0 shipped)*
+
+## Operator Next Steps
+
+- Start the next milestone with /gsd-new-milestone

@@ -21,7 +21,14 @@ class SessionService:
         if not version_id: raise ValueError("A rubric is required for every session.")
         return self.repository.create(name, str(description).strip(), version_id)
 
-    def list_sessions(self): return self.repository.list()
+    def list_sessions(self, user_id=None, is_admin=False):
+        if user_id:
+            return self.repository.list_by_user(user_id, is_admin)
+        return self.repository.list()
+
+    def can_access(self, session_id, user_id, is_admin=False):
+        return self.repository.user_can_access_session(session_id, user_id, is_admin)
+
     def get_session(self, session_id): return self.repository.get(session_id)
     def delete_session(self, session_id): return self.repository.delete(session_id)
 

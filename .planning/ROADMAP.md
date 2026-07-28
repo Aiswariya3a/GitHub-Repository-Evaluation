@@ -55,7 +55,11 @@
 <details open>
 <summary>🚧 v5.0 Bulk Import, Auth & Backend Optimization (Phases 14-16) — IN PROGRESS</summary>
 
-- [ ] Phase 14: Multi-Instructor Accounts & RBAC (0 plans)
+- [ ] Phase 14: Multi-Instructor Accounts & RBAC (4 plans)
+  - [ ] 14-01-PLAN.md — Auth schema + migration (users, roles, session_shares, HITL FK)
+  - [ ] 14-02-PLAN.md — Auth backend: UserRepository, AuthService, AuthController, Flask-Login
+  - [ ] 14-03-PLAN.md — Route protection, session ownership filtering, HITL identity integration
+  - [ ] 14-04-PLAN.md — Login page, top bar, Settings Users tab, admin user management, session sharing UI
 - [ ] Phase 15: Bulk CSV Import with Preview & Error Handling (0 plans)
 - [ ] Phase 16: Backend Evaluation Optimization (0 plans)
 
@@ -78,7 +82,7 @@
 | 11. HITL Data Model & Backend | v4.0 | 2/2 | Complete | 2026-07-18 |
 | 12. Review Dashboard & UI | v4.0 | 2/2 | Complete | 2026-07-18 |
 | 13. Audit Trail, Badges & Roles | v4.0 | 2/2 | Complete | 2026-07-21 |
-| 14. Multi-Instructor Accounts | v5.0 | 0/0 | Planning | — |
+| 14. Multi-Instructor Accounts | v5.0 | 0/4 | Planning | — |
 | 15. Bulk CSV Import | v5.0 | 0/0 | Planning | — |
 | 16. Backend Optimization | v5.0 | 0/0 | Planning | — |
 

@@ -3,7 +3,7 @@ from flask_login import current_user, login_required, login_user, logout_user
 
 from .common import services
 
-auth_controller = Blueprint("auth", __name__, url_prefix="/auth")
+auth_controller = Blueprint("auth", __name__)
 
 
 @auth_controller.get("/login")

@@ -26,23 +26,25 @@ class ReviewService:
         )
         return entry
 
-    def start_review(self, repository_id, session_id, reviewer='instructor'):
-        ok = self.review_queue.set_status(repository_id, session_id, 'in_review')
+    def start_review(self, repository_id, session_id, user_id=None):
+        ok = self.review_queue.set_status(repository_id, session_id, 'in_review', reviewer=user_id)
         if ok:
             self.audit_log.append(
                 repository_id, session_id, 'review_started',
                 old_value='pending', new_value='in_review',
-                reasoning='', performed_by=reviewer,
+                reasoning='', performed_by=str(user_id) if user_id else 'instructor',
+                user_id=user_id,
             )
         return ok
 
-    def complete_review(self, repository_id, session_id, reviewer='instructor'):
-        ok = self.review_queue.set_status(repository_id, session_id, 'reviewed')
+    def complete_review(self, repository_id, session_id, user_id=None):
+        ok = self.review_queue.set_status(repository_id, session_id, 'reviewed', reviewer=user_id)
         if ok:
             self.audit_log.append(
                 repository_id, session_id, 'review_completed',
                 old_value='in_review', new_value='reviewed',
-                reasoning='', performed_by=reviewer,
+                reasoning='', performed_by=str(user_id) if user_id else 'instructor',
+                user_id=user_id,
             )
         return ok
 
@@ -58,7 +60,7 @@ class ReviewService:
     # ── Score Overrides ───────────────────────────────────────────────
 
     def override_score(self, repository_id, session_id, criterion_key,
-                       overridden_score, reasoning, performed_by='instructor'):
+                       overridden_score, reasoning, user_id=None):
         eval_result = self.evaluations.get_evaluation_result(repository_id, session_id)
         original_score = 0
         if eval_result and eval_result.get("criterion_results"):
@@ -67,9 +69,11 @@ class ReviewService:
                 if key == criterion_key:
                     original_score = float(cr.get("score", 0))
                     break
+        performed_by = str(user_id) if user_id else 'instructor'
         record = self.score_overrides.create(
             repository_id, session_id, criterion_key,
             original_score, overridden_score, reasoning, performed_by,
+            user_id=user_id,
         )
         self.audit_log.append(
             repository_id, session_id, 'score_override',
@@ -77,6 +81,7 @@ class ReviewService:
             new_value=str(overridden_score),
             reasoning=reasoning,
             performed_by=performed_by,
+            user_id=user_id,
         )
         self.evaluations.apply_override(
             repository_id, session_id, criterion_key, overridden_score,

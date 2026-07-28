@@ -2,8 +2,14 @@ from database import connect
 
 
 class ReviewQueueRepository:
-    def add(self, repository_id, session_id, flag_reason='low_confidence'):
+    def add(self, repository_id, session_id, flag_reason='low_confidence', user_id=None):
         with connect() as db:
+            if user_id:
+                return db.execute("""
+                    INSERT INTO review_queue(repository_id, session_id, flag_reason, assigned_reviewer_user)
+                    VALUES (%s, %s, %s, %s)
+                    RETURNING *
+                """, (repository_id, session_id, flag_reason, user_id)).fetchone()
             return db.execute("""
                 INSERT INTO review_queue(repository_id, session_id, flag_reason)
                 VALUES (%s, %s, %s)
@@ -35,8 +41,13 @@ class ReviewQueueRepository:
                 ORDER BY rq.created_at DESC
             """, (session_id,)).fetchall()
 
-    def set_status(self, repository_id, session_id, status):
+    def set_status(self, repository_id, session_id, status, reviewer=None):
         with connect() as db:
+            if reviewer:
+                return bool(db.execute("""
+                    UPDATE review_queue SET status=%s, updated_at=now(), assigned_reviewer_user=%s
+                    WHERE repository_id=%s AND session_id=%s
+                """, (status, reviewer, repository_id, session_id)).rowcount)
             return bool(db.execute("""
                 UPDATE review_queue SET status=%s, updated_at=now()
                 WHERE repository_id=%s AND session_id=%s
@@ -68,8 +79,21 @@ class ReviewQueueRepository:
 
 class ScoreOverrideRepository:
     def create(self, repository_id, session_id, criterion_key, original_score,
-               overridden_score, reasoning, overridden_by='instructor'):
+               overridden_score, reasoning, overridden_by='instructor', user_id=None):
         with connect() as db:
+            if user_id:
+                return db.execute("""
+                    INSERT INTO score_overrides(
+                        repository_id, session_id, criterion_key,
+                        original_score, overridden_score, reasoning,
+                        overridden_by, overridden_by_user
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    RETURNING *
+                """, (
+                    repository_id, session_id, criterion_key,
+                    original_score, overridden_score, reasoning,
+                    overridden_by, user_id
+                )).fetchone()
             return db.execute("""
                 INSERT INTO score_overrides(
                     repository_id, session_id, criterion_key,
@@ -100,8 +124,21 @@ class ScoreOverrideRepository:
 
 class AuditLogRepository:
     def append(self, repository_id, session_id, action, old_value='',
-               new_value='', reasoning='', performed_by='instructor'):
+               new_value='', reasoning='', performed_by='instructor', user_id=None):
         with connect() as db:
+            if user_id:
+                return db.execute("""
+                    INSERT INTO audit_log(
+                        repository_id, session_id, action,
+                        old_value, new_value, reasoning,
+                        performed_by, performed_by_user
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    RETURNING *
+                """, (
+                    repository_id, session_id, action,
+                    old_value, new_value, reasoning,
+                    performed_by, user_id
+                )).fetchone()
             return db.execute("""
                 INSERT INTO audit_log(
                     repository_id, session_id, action,

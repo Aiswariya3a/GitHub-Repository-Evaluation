@@ -158,5 +158,51 @@ def update_api(session_id):
 def delete_api(session_id):
     return ("", 204) if services().sessions.delete_session(session_id) else (jsonify(error="Session not found."), 404)
 
+# ── Admin User Management Endpoints ───────────────────────────────────
+
+@session_controller.get("/api/admin/users")
+@login_required
+def admin_list_users():
+    if not current_user.is_admin():
+        return jsonify(error="Admin access required."), 403
+    users = services().auth.admin_list_users(current_user)
+    return jsonify(users=users)
+
+@session_controller.post("/api/admin/users")
+@login_required
+def admin_create_user():
+    if not current_user.is_admin():
+        return jsonify(error="Admin access required."), 403
+    body = request.get_json(silent=True) or {}
+    email = body.get("email", "").strip().lower()
+    display_name = body.get("display_name", "").strip()
+    department = body.get("department", "").strip()
+    if not email or not display_name:
+        return jsonify(error="Email and display name are required."), 400
+    success, result = services().auth.admin_create_instructor(current_user, email, display_name, department)
+    if not success:
+        return jsonify(error=result), 400
+    return jsonify(email=email, display_name=display_name, temporary_password=result)
+
+@session_controller.post("/api/admin/users/<user_id>/toggle-active")
+@login_required
+def admin_toggle_active(user_id):
+    if not current_user.is_admin():
+        return jsonify(error="Admin access required."), 403
+    success, msg = services().auth.admin_toggle_active(current_user, user_id)
+    if not success:
+        return jsonify(error=msg), 400
+    return jsonify(message=msg)
+
+@session_controller.post("/api/admin/users/<user_id>/reset-password")
+@login_required
+def admin_reset_user_password(user_id):
+    if not current_user.is_admin():
+        return jsonify(error="Admin access required."), 403
+    success, result = services().auth.admin_reset_password(current_user, user_id)
+    if not success:
+        return jsonify(error=result), 400
+    return jsonify(temporary_password=result)
+
 class SessionController:
     blueprint = session_controller

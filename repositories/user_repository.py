@@ -95,6 +95,13 @@ class UserRepository:
                 "review_queue": review_rows,
             }
 
+    def create_instructor(self, email, password_hash, display_name, department):
+        with connect() as db:
+            role = db.execute("SELECT id FROM roles WHERE name='instructor'").fetchone()
+            if not role:
+                raise RuntimeError("Instructor role not found")
+            return self.create(email, password_hash, display_name, department, role["id"])
+
     def get_role_by_name(self, name):
         with connect() as db:
             return db.execute("SELECT * FROM roles WHERE name=%s",

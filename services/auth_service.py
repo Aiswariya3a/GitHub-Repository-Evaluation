@@ -147,6 +147,53 @@ class AuthService:
         self.repository.clear_password_change_flag(user_id)
         return True, "Password changed successfully."
 
+    # ── Admin User Management ─────────────────────────────────────────
+
+    def admin_create_instructor(self, admin_user, email, display_name, department):
+        """Admin-only: create a new instructor account with a temporary password.
+        Returns (True, temp_password) or (False, error_msg).
+        """
+        if not admin_user.is_admin():
+            return False, "Admin access required."
+        email = email.strip().lower()
+        if not email or "@" not in email or "." not in email:
+            return False, "Invalid email address."
+        if not display_name.strip():
+            return False, "Display name is required."
+        # Check for existing user
+        existing = self.repository.get_by_email(email)
+        if existing is not None:
+            return False, "A user with this email already exists."
+        temp_password = secrets.token_urlsafe(12)
+        password_hash = generate_password_hash(temp_password, method="pbkdf2:sha256")
+        try:
+            self.repository.create_instructor(email, password_hash, display_name.strip(), department.strip())
+            return True, temp_password
+        except RuntimeError as exc:
+            return False, str(exc)
+
+    def admin_list_users(self, admin_user):
+        """Admin-only: list all users with role info."""
+        if not admin_user.is_admin():
+            return []
+        return self.repository.list_users()
+
+    def admin_toggle_active(self, admin_user, target_user_id):
+        """Admin-only: toggle is_active for a user.
+        Returns (True, new_status_message) or (False, error_msg).
+        """
+        if not admin_user.is_admin():
+            return False, "Admin access required."
+        target = self.repository.get_by_id_with_role(target_user_id)
+        if target is None:
+            return False, "User not found."
+        if target["role_name"] == "admin":
+            return False, "The admin account cannot be disabled."
+        new_status = not target["is_active"]
+        self.repository.set_active(target_user_id, new_status)
+        status_label = "enabled" if new_status else "disabled"
+        return True, f"User {status_label} successfully."
+
     def admin_reset_password(self, admin_user, target_user_id):
         """Admin-only: generate a temporary password and force change on next login.
         Returns (True, temp_password) or (False, error_msg).

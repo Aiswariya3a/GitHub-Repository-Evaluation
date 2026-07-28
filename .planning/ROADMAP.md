@@ -104,3 +104,4 @@ Full milestone details:
 - [v2.0 Frontend Dashboard](milestones/v2.0-ROADMAP.md)
 - [v3.0 Executive AI Dashboard & Async Evaluation](milestones/v3.0-ROADMAP.md)
 - [v4.0 Human-in-the-Loop Review](milestones/v4.0-ROADMAP.md) *(shipped 2026-07-28)*
+- [v5.0 Bulk Import, Auth & Backend Optimization](milestones/v5.0-ROADMAP.md) *(in progress)*

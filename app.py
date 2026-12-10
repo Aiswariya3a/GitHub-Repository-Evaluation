@@ -9,6 +9,7 @@ load_dotenv()
 
 from controllers import (AuthController, EvaluationController, ReportController,
                          RepositoryController, RubricController, SessionController, ReviewController)
+from controllers.common import enforce_access
 from services.container import ServiceContainer
 
 
@@ -29,6 +30,8 @@ def create_app(service_container=None):
     app.register_blueprint(RubricController.blueprint)
     app.register_blueprint(ReviewController.blueprint)
     app.register_blueprint(AuthController.blueprint)
+    # Login + per-session access for every route (see controllers/common.py).
+    app.before_request(enforce_access)
     # Initialize auth (LoginManager + bootstrap admin)
     services = app.extensions["services"]
     services.auth.init_app(app)

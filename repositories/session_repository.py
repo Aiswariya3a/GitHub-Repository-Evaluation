@@ -2,9 +2,10 @@ from database import connect
 
 
 class SessionRepository:
-    def create(self, name, description, rubric_version_id):
+    def create(self, name, description, rubric_version_id, created_by=None):
         with connect() as db:
-            return db.execute("INSERT INTO evaluation_sessions(name,description,rubric_version_id) VALUES (%s,%s,%s) RETURNING *", (name, description, rubric_version_id)).fetchone()
+            return db.execute("INSERT INTO evaluation_sessions(name,description,rubric_version_id,created_by) VALUES (%s,%s,%s,%s) RETURNING *",
+                              (name, description, rubric_version_id, created_by)).fetchone()
 
     def list(self):
         with connect() as db:

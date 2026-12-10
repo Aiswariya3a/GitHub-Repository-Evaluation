@@ -1,10 +1,38 @@
 import json
+import uuid
 
-from flask import abort, current_app
+from flask import abort, current_app, request
 from flask_login import current_user
 
 
 def services(): return current_app.extensions["services"]
+
+
+# Endpoints reachable without signing in.
+PUBLIC_ENDPOINTS = {"auth.login_page", "auth.login_api", "static"}
+
+
+def enforce_access():
+    """App-wide before_request guard, so new routes are protected by default.
+
+    Every endpoint except the login page/API and static files needs a signed-in
+    user, and any route with a <session_id> in its URL needs access to that
+    session (creator, shared with the user, or admin).
+    """
+    if request.endpoint is None or request.endpoint in PUBLIC_ENDPOINTS:
+        return None
+    if not current_user.is_authenticated:
+        return current_app.login_manager.unauthorized()
+    session_id = (request.view_args or {}).get("session_id")
+    if session_id:
+        try:
+            uuid.UUID(str(session_id))
+        except ValueError:
+            abort(404)
+        sessions = services().sessions
+        if not sessions.can_access(session_id, current_user.id, current_user.is_admin()):
+            abort(404 if sessions.get_session(session_id) is None else 403)
+    return None
 
 
 def parse_evaluation(payload):

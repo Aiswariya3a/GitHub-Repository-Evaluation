@@ -1,5 +1,7 @@
 from flask import Blueprint, abort, jsonify, render_template, request
 
+from flask_login import current_user
+
 from .common import services
 
 repository_controller = Blueprint("repository", __name__)
@@ -7,7 +9,7 @@ repository_controller = Blueprint("repository", __name__)
 @repository_controller.get("/api/search")
 def search_api():
     query = request.args.get("q", "").strip()
-    return jsonify(results=services().repositories.search(query))
+    return jsonify(results=services().repositories.search(query, current_user.id, current_user.is_admin()))
 
 @repository_controller.get("/sessions/<session_id>/repositories/<repository_id>")
 def detail(session_id, repository_id):

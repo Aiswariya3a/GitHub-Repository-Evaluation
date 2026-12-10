@@ -1,4 +1,4 @@
-from flask import Blueprint, flash, jsonify, redirect, render_template, request, url_for
+from flask import Blueprint, jsonify, render_template, request
 from flask_login import login_required, current_user
 
 from services.session_service import VALID_STATUSES
@@ -57,7 +57,8 @@ def list_api():
 @login_required
 def create_api():
     payload = request.get_json(silent=True) or {}
-    try: return jsonify(services().sessions.create_session(payload.get("name", ""), payload.get("description", ""), payload.get("rubric_version_id"))), 201
+    try: return jsonify(services().sessions.create_session(payload.get("name", ""), payload.get("description", ""), payload.get("rubric_version_id"),
+                                                       created_by=current_user.id)), 201
     except ValueError as exc: return jsonify(error=str(exc)), 400
 
 @session_controller.get("/api/sessions/<session_id>")
@@ -96,7 +97,7 @@ def audit_api():
 @session_controller.get("/api/system/status")
 @login_required
 def system_status_api():
-    import os, platform, sys
+    import platform, sys
     from datetime import datetime
     from database.postgres import connect
     stats = {}

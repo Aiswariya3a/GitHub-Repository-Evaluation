@@ -129,12 +129,17 @@ class RepositoryRepository:
         with connect() as db:
             return bool(db.execute("DELETE FROM repositories WHERE id=%s AND session_id=%s", (repository_id, session_id)).rowcount)
 
-    def search(self, query):
-        pattern = f"%{query}%"
+    def search(self, query, user_id=None, is_admin=False):
+        """Search sessions and repositories the user can access (all of them for admins)."""
+        params = {"pattern": f"%{query}%", "uid": user_id, "admin": bool(is_admin)}
+        access = """(%(admin)s OR s.created_by::text = %(uid)s OR EXISTS (
+            SELECT 1 FROM session_shares sh WHERE sh.session_id = s.id AND sh.user_id::text = %(uid)s))"""
         with connect() as db:
-            sessions = db.execute("""SELECT id,name label,status hint FROM evaluation_sessions
-                WHERE name ILIKE %s OR description ILIKE %s ORDER BY updated_at DESC LIMIT 6""", (pattern, pattern)).fetchall()
-            repositories = db.execute("""SELECT r.id,r.session_id,r.roll_number label,r.repo_url hint
-                FROM repositories r WHERE r.roll_number ILIKE %s OR r.repo_url ILIKE %s
-                ORDER BY r.updated_at DESC LIMIT 8""", (pattern, pattern)).fetchall()
+            sessions = db.execute(f"""SELECT s.id,s.name label,s.status hint FROM evaluation_sessions s
+                WHERE (s.name ILIKE %(pattern)s OR s.description ILIKE %(pattern)s) AND {access}
+                ORDER BY s.updated_at DESC LIMIT 6""", params).fetchall()
+            repositories = db.execute(f"""SELECT r.id,r.session_id,r.roll_number label,r.repo_url hint
+                FROM repositories r JOIN evaluation_sessions s ON s.id = r.session_id
+                WHERE (r.roll_number ILIKE %(pattern)s OR r.repo_url ILIKE %(pattern)s) AND {access}
+                ORDER BY r.updated_at DESC LIMIT 8""", params).fetchall()
         return sessions, repositories

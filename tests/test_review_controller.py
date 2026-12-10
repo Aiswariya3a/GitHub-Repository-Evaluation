@@ -7,11 +7,20 @@ from unittest.mock import MagicMock
 
 import pytest
 from flask import Flask
+from flask_login import LoginManager, UserMixin
+
+
+class _User(UserMixin):
+    id = "user-1"
 
 
 @pytest.fixture
 def client():
     app = Flask(__name__)
+    app.secret_key = "test"
+    # Routes require a login (Phase 14); authenticate every request as user-1.
+    login = LoginManager(app)
+    login.request_loader(lambda _request: _User())
     reviews = MagicMock()
     container = MagicMock()
     container.reviews = reviews
@@ -82,7 +91,7 @@ class TestStartReview:
         resp = test_client.post("/api/reviews/session-1/repo-1/start")
         assert resp.status_code == 200
         assert resp.get_json() == {"status": "in_review"}
-        reviews.start_review.assert_called_once_with("repo-1", "session-1")
+        reviews.start_review.assert_called_once_with("repo-1", "session-1", user_id="user-1")
 
 
 class TestSubmitOverride:
@@ -119,7 +128,7 @@ class TestSubmitOverride:
         assert resp.status_code == 200
         assert resp.get_json() == {"id": "ov1"}
         reviews.override_score.assert_called_once_with(
-            "repo-1", "session-1", "Q1A.compilation", 4.0, "Corrected", "instructor"
+            "repo-1", "session-1", "Q1A.compilation", 4.0, "Corrected", user_id="user-1"
         )
 
 
@@ -139,7 +148,7 @@ class TestCompleteReview:
         resp = test_client.post("/api/reviews/session-1/repo-1/complete")
         assert resp.status_code == 200
         assert resp.get_json() == {"status": "reviewed"}
-        reviews.complete_review.assert_called_once_with("repo-1", "session-1")
+        reviews.complete_review.assert_called_once_with("repo-1", "session-1", user_id="user-1")
 
 
 class TestAuditTrail:

@@ -68,13 +68,14 @@ class TestAutoQueueRepository:
 class TestStartCompleteReview:
     def test_start_review_audits_on_success(self, svc, repos):
         repos["review_queue"].set_status.return_value = True
-        ok = svc.start_review("repo-1", "session-1", reviewer="prof")
+        ok = svc.start_review("repo-1", "session-1", user_id="user-1")
         assert ok is True
-        repos["review_queue"].set_status.assert_called_once_with("repo-1", "session-1", "in_review")
+        repos["review_queue"].set_status.assert_called_once_with(
+            "repo-1", "session-1", "in_review", reviewer="user-1")
         repos["audit_log"].append.assert_called_once_with(
             "repo-1", "session-1", "review_started",
             old_value="pending", new_value="in_review",
-            reasoning="", performed_by="prof",
+            reasoning="", performed_by="user-1", user_id="user-1",
         )
 
     def test_start_review_no_audit_on_failure(self, svc, repos):
@@ -90,7 +91,7 @@ class TestStartCompleteReview:
         repos["audit_log"].append.assert_called_once_with(
             "repo-1", "session-1", "review_completed",
             old_value="in_review", new_value="reviewed",
-            reasoning="", performed_by="instructor",
+            reasoning="", performed_by="instructor", user_id=None,
         )
 
     def test_complete_review_no_audit_on_failure(self, svc, repos):
@@ -110,12 +111,12 @@ class TestOverrideScore:
         }
         repos["score_overrides"].create.return_value = {"id": "ov-1"}
         record = svc.override_score(
-            "repo-1", "session-1", "Q1A.compilation", 4.0, "Corrected", performed_by="prof"
+            "repo-1", "session-1", "Q1A.compilation", 4.0, "Corrected", user_id="user-1"
         )
         assert record == {"id": "ov-1"}
         repos["score_overrides"].create.assert_called_once_with(
             "repo-1", "session-1", "Q1A.compilation",
-            3.5, 4.0, "Corrected", "prof",
+            3.5, 4.0, "Corrected", "user-1", user_id="user-1",
         )
         repos["audit_log"].append.assert_called_once()
         audit_kwargs = repos["audit_log"].append.call_args

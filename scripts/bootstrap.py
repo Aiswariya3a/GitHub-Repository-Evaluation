@@ -54,12 +54,19 @@ def die(msg):
     sys.exit(1)
 
 
-def confirm(question: str) -> bool:
-    if ARGS.yes:
-        return True
+def ask(prompt: str, default: str = "") -> str:
+    """Prompt on a terminal; return the default when non-interactive or input ends."""
     if not sys.stdin or not sys.stdin.isatty():
-        return False
-    return input(f"  {question} [y/N] ").strip().lower().startswith("y")
+        return default
+    try:
+        return input(f"  {prompt}").strip() or default
+    except EOFError:
+        print()
+        return default
+
+
+def confirm(question: str) -> bool:
+    return ARGS.yes or ask(f"{question} [y/N] ", "n").lower().startswith("y")
 
 
 def run(cmd, check=True, **kw) -> subprocess.CompletedProcess:
@@ -219,8 +226,8 @@ def setup_env_file():
     # Every page needs a login; the first admin is created from these on app start.
     if not env.get("ADMIN_EMAIL"):
         email = os.getenv("ADMIN_EMAIL", "").strip()
-        if not email and sys.stdin and sys.stdin.isatty() and not ARGS.yes:
-            email = input("  Admin email for the first login [admin@example.com]: ").strip()
+        if not email and not ARGS.yes:
+            email = ask("Admin email for the first login [admin@example.com]: ")
         missing["ADMIN_EMAIL"] = (email or "admin@example.com").lower()
     if not env.get("ADMIN_PASSWORD"):
         missing["ADMIN_PASSWORD"] = os.getenv("ADMIN_PASSWORD") or generate_password()

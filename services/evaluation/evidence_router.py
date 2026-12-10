@@ -43,15 +43,23 @@ EVIDENCE_ROUTING_MAP = {
 # Missing key means fall back to current behavior (all files from category routing).
 # Patterns use fnmatch glob syntax (*, ?, [seq], [!seq]).
 # Directory prefixes (e.g., "tests/") match any file under that directory.
+# Source files of any language students commonly use. Criteria that judge code quality used to read
+# only C, Python, Java, JavaScript and TypeScript, so C++, C#, Kotlin, Go, PHP... projects were judged on nothing.
+SOURCE_FILES = [
+    "*.c", "*.h", "*.cpp", "*.cc", "*.cxx", "*.hpp", "*.hh", "*.cs", "*.java", "*.kt", "*.kts", "*.scala",
+    "*.py", "*.ipynb", "*.js", "*.jsx", "*.mjs", "*.ts", "*.tsx", "*.vue", "*.svelte", "*.go", "*.rs", "*.rb",
+    "*.php", "*.swift", "*.m", "*.dart", "*.r", "*.R", "*.lua", "*.pl", "*.sh", "*.sql", "*.html", "*.css",
+]
+
 CRITERION_FILE_MAP = {
     # --- Documentation ---
     "readme_quality": ["README.md", "README.txt", "README", "docs/*.md", "docs/*.txt"],
-    "code_comments": ["*.c", "*.h", "*.py", "*.java", "*.js", "*.ts", "*.go", "*.rs", "*.rb"],
+    "code_comments": SOURCE_FILES,
 
     # --- Code Quality ---
-    "coding_standards": ["*.c", "*.h", "*.py", "*.java", "*.js", "*.ts"],
-    "readability": ["*.c", "*.h", "*.py", "*.java", "*.js", "*.ts"],
-    "modularity": ["*.c", "*.h", "*.py", "*.java", "*.js", "*.ts"],
+    "coding_standards": SOURCE_FILES,
+    "readability": SOURCE_FILES,
+    "modularity": SOURCE_FILES,
 
     # --- Testing ---
     "testing_effort": ["tests/", "test_*", "*_test.*", "*_spec.*", "pytest.ini", "requirements.txt", "Makefile"],

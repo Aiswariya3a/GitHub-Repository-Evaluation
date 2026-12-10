@@ -3,6 +3,17 @@ from typing import Optional
 from psycopg.types.json import Jsonb
 
 from database import connect
+from repositories.criteria import complete_criteria, find_criterion
+
+
+def _rubric_criteria(db, rubric_version_id):
+    """The rubric version's criteria as dicts for complete_criteria()."""
+    if not rubric_version_id:
+        return []
+    return db.execute("""SELECT cat.code category_code, cr.criterion_key, cr.name, cr.max_score::float max_score
+        FROM rubric_criteria cr JOIN rubric_categories cat ON cat.id=cr.category_id
+        WHERE cat.rubric_version_id=%s ORDER BY cat.sort_order, cr.sort_order""", (rubric_version_id,)).fetchall()
+
 
 class EvaluationRepository:
     def save_plagiarism(self, session_id, rows):
@@ -38,9 +49,9 @@ class EvaluationRepository:
                     repo_understanding, code_understanding, collaboration,
                     total_score, max_score, normalized_to_20, percentage,
                     criterion_results, low_confidence_criteria,
-                    feedback, pipeline_status, failed_agents, error,
+                    feedback, pipeline_status, failed_agents, error, assignment_checks,
                     evaluation_started_at, evaluation_completed_at
-                ) VALUES (%s,%s,%s, %s,%s,%s, %s,%s,%s,%s, %s,%s, %s,%s,%s,%s,
+                ) VALUES (%s,%s,%s, %s,%s,%s, %s,%s,%s,%s, %s,%s, %s,%s,%s,%s,%s,
                     CASE WHEN %s::text IS NOT NULL THEN %s::timestamptz ELSE NOW() END,
                     NOW()
                 ) ON CONFLICT (repository_id, session_id) DO UPDATE SET
@@ -57,6 +68,7 @@ class EvaluationRepository:
                     pipeline_status=EXCLUDED.pipeline_status,
                     failed_agents=EXCLUDED.failed_agents,
                     error=EXCLUDED.error,
+                    assignment_checks=EXCLUDED.assignment_checks,
                     evaluation_completed_at=NOW(),
                     updated_at=NOW()
                 RETURNING id
@@ -75,6 +87,7 @@ class EvaluationRepository:
                 result.get("pipeline_status", "success"),
                 Jsonb(result.get("failed_agents", [])),
                 result.get("error"),
+                Jsonb(result.get("assignment_checks") or []),
                 result.get("evaluation_started_at"),
                 result.get("evaluation_started_at"),
             )).fetchone()
@@ -93,45 +106,37 @@ class EvaluationRepository:
             "overall_remarks": row.get("overall_remarks") or "",
             "error": row.get("evaluation_error"),
             "error_details": row.get("error_details"),
+            "assignment_checks": row.get("assignment_checks") or [],
         }
 
     def get_evaluation_result(self, repository_id: str, session_id: str) -> Optional[dict]:
         with connect() as db:
-            return db.execute("""
+            row = db.execute("""
                 SELECT * FROM evaluation_results
                 WHERE repository_id=%s AND session_id=%s
             """, (repository_id, session_id)).fetchone()
+            if row:
+                # Show criteria whose AI step failed as "not evaluated" (scored 0), as the total does.
+                row["criterion_results"] = complete_criteria(
+                    row.get("criterion_results"), _rubric_criteria(db, row.get("rubric_version_id")))
+            return row
 
     def apply_override(self, repository_id: str, session_id: str,
                        criterion_key: str, new_score: float) -> dict:
         with connect() as db:
             row = db.execute("""
-                SELECT criterion_results, max_score FROM evaluation_results
+                SELECT criterion_results, max_score, rubric_version_id FROM evaluation_results
                 WHERE repository_id=%s AND session_id=%s
             """, (repository_id, session_id)).fetchone()
             if not row:
                 return {}
-            criteria = list(row["criterion_results"] or [])
+            criteria = complete_criteria(row["criterion_results"], _rubric_criteria(db, row["rubric_version_id"]))
             max_total = float(row.get("max_score") or 80)
-            parts = criterion_key.split(".", 1)
-            cat_code, crit_key = parts[0] if len(parts) > 1 else "", parts[-1] if len(parts) > 1 else criterion_key
-            updated = False
-            for cr in criteria:
-                ck = cr.get("criterion_key", "")
-                cc = cr.get("category_code", "")
-                if ck == crit_key and (not cat_code or cc == cat_code):
-                    cr["score"] = new_score
-                    cr["overridden"] = True
-                    updated = True
-                    break
-            if not updated:
-                for cr in criteria:
-                    ck = cr.get("criterion_key", "") or cr.get("key", "")
-                    if ck == criterion_key:
-                        cr["score"] = new_score
-                        cr["overridden"] = True
-                        updated = True
-                        break
+            entry = find_criterion(criteria, criterion_key)
+            if entry is not None:
+                entry["score"] = new_score
+                entry["overridden"] = True
+                entry.pop("not_evaluated", None)
             total = sum(float(cr.get("score", 0)) for cr in criteria)
             normalized = round((total / max_total) * 20, 2) if max_total > 0 else 0
             db.execute("""

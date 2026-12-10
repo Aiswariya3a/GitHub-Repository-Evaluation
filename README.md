@@ -99,6 +99,8 @@ pytest -m integration           # needs Ollama + PostgreSQL
 cd e2e && npm test              # Playwright, with the app running on :5001
 ```
 
+The e2e tests change review state, so point them at a copy of your database. `E2E_BASE_URL` picks another server, and `E2E_CHANNEL=chrome` (or `msedge`) runs them on an installed browser instead of a downloaded Chromium.
+
 ## Project layout
 
 ```

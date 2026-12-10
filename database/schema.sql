@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS evaluation_sessions (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE evaluation_sessions ADD COLUMN IF NOT EXISTS rubric_version_id UUID REFERENCES rubric_versions(id);
+-- Assignment setup: individual/team, AI policy, starter code, deadline, branch (services/assignment_settings.py).
+ALTER TABLE evaluation_sessions ADD COLUMN IF NOT EXISTS settings JSONB NOT NULL DEFAULT '{}'::jsonb;
 
 CREATE TABLE IF NOT EXISTS repositories (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -146,6 +148,8 @@ CREATE TABLE IF NOT EXISTS evaluation_results (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE(repository_id, session_id)
 );
+-- Checks from the assignment setup (late commits, extra contributors, AI signals, ...) for the instructor.
+ALTER TABLE evaluation_results ADD COLUMN IF NOT EXISTS assignment_checks JSONB NOT NULL DEFAULT '[]'::jsonb;
 
 CREATE TABLE IF NOT EXISTS review_queue (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -158,6 +162,9 @@ CREATE TABLE IF NOT EXISTS review_queue (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE(repository_id)
 );
+-- Assignment checks (see assignment_settings.checks) can also send a repository to review.
+ALTER TABLE review_queue DROP CONSTRAINT IF EXISTS review_queue_flag_reason_check;
+ALTER TABLE review_queue ADD CONSTRAINT review_queue_flag_reason_check CHECK (flag_reason IN ('low_confidence','manual_override','random_sample','assignment_check'));
 
 CREATE TABLE IF NOT EXISTS score_overrides (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

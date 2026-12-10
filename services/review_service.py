@@ -1,4 +1,5 @@
 from repositories import ReviewQueueRepository, ScoreOverrideRepository, AuditLogRepository, EvaluationRepository
+from repositories.criteria import find_criterion
 
 
 class ReviewService:
@@ -10,18 +11,23 @@ class ReviewService:
 
     # ── Queue Management ──────────────────────────────────────────────
 
-    def auto_queue_repository(self, repository_id, session_id, flag_reason='low_confidence'):
-        """Auto-add to review queue if evaluation has low confidence and not already queued."""
-        if not self.evaluation_has_low_confidence(repository_id):
+    def auto_queue_repository(self, repository_id, session_id, flag_reason='low_confidence', checks=None):
+        """Auto-add to the review queue when the AI was unsure, or an assignment check needs the
+        instructor (e.g. extra contributors on individual work), unless already queued."""
+        low = self.evaluation_has_low_confidence(repository_id)
+        if not low and not checks:
             return None
         existing = self.review_queue.get(repository_id, session_id)
         if existing is not None:
             return None
+        if not low:
+            flag_reason = 'assignment_check'
         entry = self.review_queue.add(repository_id, session_id, flag_reason)
+        reasons = (['low-confidence criteria'] if low else []) + [c.get('title', '') for c in checks or []]
         self.audit_log.append(
             repository_id, session_id, 'auto_queued',
             old_value='', new_value=flag_reason,
-            reasoning='Auto-queued due to low-confidence criteria',
+            reasoning='Auto-queued: ' + '; '.join(reasons),
             performed_by='system',
         )
         return entry
@@ -62,13 +68,13 @@ class ReviewService:
     def override_score(self, repository_id, session_id, criterion_key,
                        overridden_score, reasoning, user_id=None):
         eval_result = self.evaluations.get_evaluation_result(repository_id, session_id)
-        original_score = 0
-        if eval_result and eval_result.get("criterion_results"):
-            for cr in eval_result["criterion_results"]:
-                key = cr.get("key") or cr.get("criterion_key", "")
-                if key == criterion_key:
-                    original_score = float(cr.get("score", 0))
-                    break
+        entry = find_criterion((eval_result or {}).get("criterion_results") or [], criterion_key)
+        if entry is None:
+            raise ValueError(f"Unknown criterion: {criterion_key}")
+        maximum = entry.get("max_score")
+        if overridden_score < 0 or (maximum is not None and overridden_score > float(maximum)):
+            raise ValueError(f"Score must be between 0 and {float(maximum or 0):g} for this criterion.")
+        original_score = float(entry.get("score") or 0)
         performed_by = str(user_id) if user_id else 'instructor'
         record = self.score_overrides.create(
             repository_id, session_id, criterion_key,

@@ -122,7 +122,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     else if (status === 'reviewed') statusBadge = '<span class="status-badge status-reviewed">Reviewed</span>';
 
                     var score = entry.score != null ? Number(entry.score).toFixed(1) : '\u2014';
-                    var flagReason = entry.flag_reason || entry.flag_reason === '' ? window.esc(entry.flag_reason) : 'Flagged for review';
+                    var flagReason = ({ low_confidence: 'AI unsure', assignment_check: 'Assignment check', manual_override: 'Sent by instructor', random_sample: 'Random sample' })[entry.flag_reason] || 'Flagged for review';
                     var repoName = entry.repo_url ? entry.repo_url.split('/').pop() : (entry.repository_name || '\u2014');
                     var repoUrl = entry.repo_url || '#';
                     var rollNum = window.esc(entry.roll_number || '\u2014');

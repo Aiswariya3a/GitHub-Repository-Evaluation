@@ -66,6 +66,8 @@ def submit_override(session_id, repository_id):
             float(overridden_score), reasoning, user_id=current_user.id,
         )
         return jsonify(record)
+    except (TypeError, ValueError) as exc:
+        return jsonify(error=str(exc)), 400
     except Exception as exc:
         return jsonify(error=str(exc)), 500
 

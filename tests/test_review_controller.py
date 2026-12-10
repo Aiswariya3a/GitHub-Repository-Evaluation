@@ -117,6 +117,16 @@ class TestSubmitOverride:
         assert resp.status_code == 500
         assert "db down" in resp.get_json()["error"]
 
+    def test_400_when_score_is_out_of_range_or_not_a_number(self, client):
+        test_client, reviews = client
+        reviews.override_score.side_effect = ValueError("Score must be between 0 and 5 for this criterion.")
+        resp = test_client.post("/api/reviews/session-1/repo-1/override",
+                                json={"criterion_key": "C3.x", "overridden_score": 8, "reasoning": "r"})
+        assert resp.status_code == 400 and "between 0 and 5" in resp.get_json()["error"]
+        resp = test_client.post("/api/reviews/session-1/repo-1/override",
+                                json={"criterion_key": "C3.x", "overridden_score": "eight", "reasoning": "r"})
+        assert resp.status_code == 400
+
     def test_200_on_success(self, client):
         test_client, reviews = client
         reviews.override_score.return_value = {"id": "ov1"}

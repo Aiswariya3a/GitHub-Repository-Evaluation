@@ -106,6 +106,8 @@ class RubricEvaluationAgent(BaseAgent):
             f"Criterion: {criterion_key} ({criterion_name}) — max {max_score} points\n\n"
             f"Evidence:\n{evidence_str}"
         )
+        if input_data.get("assignment_context"):
+            user_prompt = input_data["assignment_context"] + "\n\n" + user_prompt
 
         logger.info(
             "RubricEvaluationAgent evaluating: %s/%s (max_score=%.1f)",

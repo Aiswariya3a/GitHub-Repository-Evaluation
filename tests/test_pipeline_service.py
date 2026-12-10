@@ -49,6 +49,7 @@ class TestPipelineService:
             rubric_version_id=None,
             force=False,
             progress_callback=None,
+            settings=None,
         )
         assert result["pipeline_status"] == "success"
 

@@ -9,24 +9,21 @@ class ReportService:
     def __init__(self, root: Path, repositories: RepositoryService):
         self.root, self.repositories = root, repositories
 
-    def generate(self, session_id: str):
-        from pdf_gen import generate_pdf
+    def _run(self, build):
         temp = tempfile.TemporaryDirectory(prefix="evaluation-report-")
-        directory = Path(temp.name)
         try:
-            report_path = generate_pdf(session_id, str(directory))
-            return temp, report_path
+            return temp, Path(build(temp.name))
+        except (LookupError, ValueError):
+            temp.cleanup()
+            raise
         except Exception as exc:
             temp.cleanup()
-            raise RuntimeError(f"PDF generation failed: {exc}") from exc
+            raise RuntimeError(f"The PDF report could not be generated: {exc}") from exc
+
+    def generate(self, session_id: str):
+        from pdf_gen import generate_pdf  # lazy: pdf_gen imports services
+        return self._run(lambda directory: generate_pdf(session_id, directory))
 
     def generate_repository(self, session_id: str, repository_id: str):
-        repository = self.repositories.get_repository(session_id, repository_id)
-        if not repository or repository["status"] != "Completed":
-            raise ValueError("This repository has no saved evaluation to report.")
-        temp, _ = self.generate(session_id)
-        report = Path(temp.name) / "student_reports" / f"{repository['roll_number'].strip().upper()}.pdf"
-        if not report.exists():
-            temp.cleanup()
-            raise RuntimeError("Repository report generation failed.")
-        return temp, report
+        from pdf_gen import generate_repository_pdf
+        return self._run(lambda directory: generate_repository_pdf(session_id, repository_id, directory))

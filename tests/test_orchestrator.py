@@ -456,3 +456,58 @@ class TestOrchestratorRecovery:
 
             completed = orch._detect_completed_steps(tmp)
             assert "aggregation" not in completed
+
+
+class TestAssignmentSetup:
+    """The session's assignment setup reaches every agent; starter files never reach the scorer."""
+
+    def test_context_starter_filtering_and_checks(self, mock_rubric_service, mock_evaluation_repo, mock_ingestion_repo):
+        ingestion = MagicMock()
+        ingestion.ingest.return_value = {"snapshot": {
+            "repo_stats": {"total_loc": 10, "file_count": 2}, "repository_metadata": {},
+            "files": [{"path": "template.c", "content": "starter"}, {"path": "mine.c", "content": "student"}],
+            "github_metadata": {"contributors": [{"login": "a", "contributions": 5}, {"login": "b", "contributions": 5}]},
+            "assignment_signals": {"starter_unchanged": ["template.c"], "starter_unchanged_files": 1},
+        }}
+        settings = {"work_mode": "individual", "ai_policy": "allowed", "git_workflow": False,
+                    "starter_repo_url": "https://github.com/course/template", "deadline": None, "branch": None,
+                    "team_size": None}
+        seen = {}
+
+        def retry(agent, name, input_data, *args, **kwargs):
+            seen[name] = input_data
+            if "RubricEval" in name:
+                return {"criterion_key": input_data["criterion_key"], "category_code": "Q1A", "score": 2.0,
+                        "max_score": 4.0, "confidence": 0.9, "evidence": [], "remarks": ""}
+            return None
+
+        with tempfile.TemporaryDirectory() as tmp:
+            orch = EvaluationOrchestrator(ollama_client=MagicMock(), rubric_service=mock_rubric_service,
+                                          evaluation_repo=mock_evaluation_repo, working_dir=tmp,
+                                          ingestion_service=ingestion, ingestion_repo=mock_ingestion_repo)
+            with patch.object(orch, "_run_agent_with_retry", side_effect=retry), \
+                 patch("services.evaluation.orchestrator.route_evidence", side_effect=lambda snap, *a, **k: {"files": snap["files"]}):
+                result = orch.evaluate(repo_url="https://github.com/s/r", roll_number="R", session_id="s",
+                                       repository_id="r", settings=settings)
+
+        assert ingestion.ingest.call_args.kwargs["base_repo_url"] == "https://github.com/course/template"
+        assert ingestion.ingest.call_args.kwargs["settings"] == settings
+        crit = seen["RubricEval_Q1A.compilation"]
+        assert "INDIVIDUAL" in crit["assignment_context"]
+        assert [f["path"] for f in crit["evidence"]["files"]] == ["mine.c"]
+        assert "INDIVIDUAL" in seen["CollaborationAgent"]["assignment_context"]
+        assert "INDIVIDUAL" in seen["FeedbackAgent"]["assignment_context"]
+        codes = {c["code"] for c in result["assignment_checks"]}
+        assert codes == {"extra_contributors", "starter_excluded"}
+
+    def test_no_setup_keeps_the_old_behaviour(self, mock_rubric_service, mock_evaluation_repo,
+                                             mock_ingestion_service, mock_ingestion_repo):
+        with tempfile.TemporaryDirectory() as tmp:
+            orch = EvaluationOrchestrator(ollama_client=MagicMock(), rubric_service=mock_rubric_service,
+                                          evaluation_repo=mock_evaluation_repo, working_dir=tmp,
+                                          ingestion_service=mock_ingestion_service, ingestion_repo=mock_ingestion_repo)
+            seen = {}
+            with patch.object(orch, "_run_agent_with_retry", side_effect=lambda a, n, d, *x, **k: seen.setdefault(n, d) and None):
+                result = orch.evaluate(repo_url="https://github.com/s/r", roll_number="R", session_id="s", repository_id="r")
+        assert result["assignment_checks"] == []
+        assert seen["RubricEval_Q1A.compilation"]["assignment_context"] == ""

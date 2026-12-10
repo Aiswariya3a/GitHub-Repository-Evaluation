@@ -1,119 +1,72 @@
 {% extends "base.html" %}{% block content %}
-<header class="ov-heading">
+<header class="db-head">
   <div>
-    <div class="ov-heading-top">
-      <span class="ov-eyebrow">Repository Intelligence</span>
-      <span class="live-indicator">Live</span>
-    </div>
-    <h1 class="ov-title">Good evening, Evaluator</h1>
-    <p class="ov-sub">Everything across your evaluation workspace at a glance.</p>
+    <h1 class="db-title">Dashboard</h1>
+    <p class="db-summary" id="dbSummary" aria-live="polite">Loading your sessions…</p>
   </div>
-  <div class="ov-actions">
-    <button class="secondary-btn ov-btn" onclick="openCommandPalette()">Search</button>
-    <a class="primary-btn link-btn ov-btn" href="{{ url_for('session.sessions_page') }}">New evaluation</a>
+  <div class="db-head-actions">
+    <span class="db-updated" id="dbUpdated"></span>
+    <button class="secondary-btn" id="dbRefresh" type="button">Refresh</button>
+    <a class="primary-btn link-btn" href="{{ url_for('session.sessions_page') }}?new=1">New session</a>
   </div>
 </header>
-<div id="dashboardError" class="api-error" hidden></div>
 
-<section class="kpi-strip-v3" id="dashboardKpis">
-  {% for _ in range(4) %}
-  <div class="kpi-card-v3 skeleton-card"><div class="skeleton-line short" style="margin-bottom:7px"></div><div class="skeleton-block" style="height:26px;margin-bottom:5px"></div><div class="skeleton-line" style="width:55%"></div></div>
-  {% endfor %}
-</section>
+<div id="dashboardError" class="db-error" role="alert" hidden>
+  <p id="dashboardErrorText"></p>
+  <button class="secondary-btn" id="dbRetry" type="button">Try again</button>
+</div>
 
-<div class="dash-v3">
-  <div class="dash-row-hero">
-    <div class="dash-card health-panel" id="healthCard">
-      <div class="hp-head">
-        <span class="hp-eyebrow">Overview</span>
-        <h2 class="hp-title">Project Health</h2>
-      </div>
-      <div class="hp-body hp-simple" id="healthSummary">
-        <div class="hps-row">
-          <span class="hps-label">Overall Status</span>
-          <span class="hps-badge" id="statusBadge">Loading...</span>
-        </div>
-        <div class="hps-row">
-          <span class="hps-label">Average Score</span>
-          <span class="hps-value" id="avgScoreValue">0.0 <span class="hps-unit">/ 20</span></span>
-        </div>
-        <div class="hps-row">
-          <span class="hps-label">Repositories Evaluated</span>
-          <span class="hps-value" id="evaluatedValue">0 <span class="hps-unit">/ 0</span></span>
-        </div>
-        <div class="hps-row">
-          <span class="hps-label">Pending Reviews</span>
-          <span class="hps-value" id="pendingValue">0</span>
-        </div>
-        <div class="hps-row">
-          <span class="hps-label">Needs Attention</span>
-          <span class="hps-value hps-attention" id="attentionValue">0</span>
-        </div>
-        <div class="hps-divider"></div>
-        <div class="hps-status-list" id="repoStatusList"></div>
-      </div>
+<div class="db-grid">
+  <section class="dash-card db-review" aria-labelledby="reviewTitle">
+    <div class="db-card-head">
+      <h2 id="reviewTitle">Awaiting your review</h2>
+      <span class="count-pill" id="reviewCount" aria-label="Scores awaiting review">–</span>
     </div>
-
-    <div class="dash-card">
-      <div class="dash-card-head">
-        <div>
-          <span class="dash-eyebrow">Activity</span>
-          <span class="dash-title">Recent evaluations</span>
-        </div>
-        <span id="activityCount" class="count-pill">0</span>
-      </div>
-      <div id="recentActivity" class="av3"></div>
-      <div id="runningBar" class="rb3" hidden></div>
+    <p class="db-note">AI scores the model was least sure about, lowest confidence first. Your decision replaces the AI score.</p>
+    <ol class="db-list" id="reviewList" aria-busy="true">
+      <li class="skeleton-row"></li><li class="skeleton-row"></li><li class="skeleton-row"></li>
+    </ol>
+    <div class="db-card-foot" id="reviewFoot" hidden>
+      <a class="primary-btn link-btn" id="reviewNext" href="/reviews">Review the next score</a>
+      <a class="db-link" href="/reviews">Open the review queue</a>
     </div>
-  </div>
+  </section>
 
-  <div class="dash-row-tertiary">
-    <div class="dash-card" id="repoAnalyticsCard">
-      <div class="dash-card-head">
-        <span class="dash-eyebrow">Summary</span>
-        <span class="dash-title">Repository summary</span>
-      </div>
-      <div id="repoAnalytics" class="ra3"></div>
-    </div>
+  <section class="dash-card db-progress" aria-labelledby="progressTitle">
+    <h2 id="progressTitle">Evaluation progress</h2>
+    <dl class="db-facts" id="progressFacts">
+      <div class="skeleton-line"></div><div class="skeleton-line short"></div><div class="skeleton-line"></div>
+    </dl>
+    <h3 class="db-subhead" id="bandsTitle">Score bands <span>(out of 20)</span></h3>
+    <ul class="db-bands" id="scoreBands" aria-labelledby="bandsTitle"></ul>
+    <p class="db-model" id="modelStatus" aria-live="polite"><span class="db-state-mark is-idle" aria-hidden="true"></span>Checking the evaluation model…</p>
+  </section>
 
-    <div class="dash-card">
-      <div class="dash-card-head">
-        <div>
-          <span class="dash-eyebrow">Top performers</span>
-          <span class="dash-title">Top performing repositories</span>
-        </div>
-        <a href="/analytics" class="dash-link">View all</a>
-      </div>
-      <div id="leaderboard" class="lr3"></div>
+  <section class="dash-card" aria-labelledby="similarityTitle">
+    <div class="db-card-head">
+      <h2 id="similarityTitle">Similar submissions</h2>
+      <span class="count-pill" id="similarityCount">–</span>
     </div>
+    <p class="db-note" id="similarityNote">Pairs of repositories with high code similarity.</p>
+    <ul class="db-list" id="similarityList"></ul>
+  </section>
 
-    <div class="dash-card" id="portfolioCard">
-      <div class="dash-card-head">
-        <span class="dash-eyebrow">Portfolio</span>
-        <span class="dash-title">Repository summary</span>
-      </div>
-      <div id="portfolioBreakdown" class="pv3"></div>
+  <section class="dash-card" aria-labelledby="attentionTitle">
+    <div class="db-card-head">
+      <h2 id="attentionTitle">Also needs attention</h2>
+      <span class="count-pill" id="attentionCount">–</span>
     </div>
+    <p class="db-note">Outside the review queue: failed or running evaluations, and scores where the AI could not assess every criterion.</p>
+    <ul class="db-list" id="attentionList"></ul>
+  </section>
 
-    <div class="dash-card" id="techCard" hidden>
-      <div class="dash-card-head">
-        <span class="dash-eyebrow">Technology</span>
-        <span class="dash-title">Stack breakdown</span>
-      </div>
-      <div id="technologyBreakdown" class="tb3"></div>
+  <section class="dash-card db-sessions" aria-labelledby="sessionsTitle">
+    <div class="db-card-head">
+      <h2 id="sessionsTitle">Sessions</h2>
+      <a class="db-link" href="/sessions">View all sessions</a>
     </div>
-  </div>
-
-  <div class="dash-card" id="recentSessionsCard">
-    <div class="dash-card-head">
-      <div>
-        <span class="dash-eyebrow">History</span>
-        <span class="dash-title">Recent sessions</span>
-      </div>
-      <a href="/sessions" class="dash-link">View all</a>
-    </div>
-    <div id="recentSessions" class="rs3"></div>
-  </div>
+    <div class="db-table-wrap" id="recentSessions"></div>
+  </section>
 </div>
 
 <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>

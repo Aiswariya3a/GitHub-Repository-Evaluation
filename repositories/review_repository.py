@@ -57,7 +57,7 @@ class ReviewQueueRepository:
         with connect() as db:
             row = db.execute("""
                 SELECT COUNT(*) AS count FROM review_queue
-                WHERE session_id=%s AND status='pending'
+                WHERE session_id=%s AND status<>'reviewed'
             """, (session_id,)).fetchone()
             return row["count"]
 
@@ -65,7 +65,7 @@ class ReviewQueueRepository:
         with connect() as db:
             row = db.execute("""
                 SELECT COUNT(*) AS count FROM review_queue
-                WHERE status='pending'
+                WHERE status<>'reviewed'
             """).fetchone()
             return row["count"]
 

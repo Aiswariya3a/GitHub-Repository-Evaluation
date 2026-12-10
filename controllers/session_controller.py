@@ -58,8 +58,18 @@ def list_api():
 def create_api():
     payload = request.get_json(silent=True) or {}
     try: return jsonify(services().sessions.create_session(payload.get("name", ""), payload.get("description", ""), payload.get("rubric_version_id"),
-                                                       created_by=current_user.id)), 201
+                                                       created_by=current_user.id, settings=payload.get("settings"))), 201
     except ValueError as exc: return jsonify(error=str(exc)), 400
+
+@session_controller.put("/api/sessions/<session_id>/settings")
+@login_required
+def settings_api(session_id):
+    """Replace the assignment setup. Repositories already evaluated keep their marks until re-evaluated."""
+    try:
+        if not services().sessions.update_settings(session_id, request.get_json(silent=True) or {}):
+            return jsonify(error="Session not found."), 404
+    except ValueError as exc: return jsonify(error=str(exc)), 400
+    return jsonify(services().sessions.get_session(session_id))
 
 @session_controller.get("/api/sessions/<session_id>")
 @login_required
@@ -71,20 +81,23 @@ def detail_api(session_id):
 @session_controller.get("/api/dashboard")
 @login_required
 def dashboard_api():
-    data = services().repositories.dashboard()
-    svc = services().reviews
-    data["pending_reviews"] = svc.review_queue.total_pending()
-    for item in data.get("recent_activity", []):
-        rid = str(item["id"])
-        sid = str(item["session_id"])
-        item["needs_review"] = svc.needs_review(rid, sid)
-        item["has_review"] = svc.has_review_override(rid, sid)
-    for item in data.get("leaderboard", []):
-        rid = str(item["id"])
-        sid = str(item["session_id"])
-        item["needs_review"] = svc.needs_review(rid, sid)
-        item["has_review"] = svc.has_review_override(rid, sid)
+    data = services().repositories.dashboard(current_user.id, current_user.is_admin())
+    # One definition of "awaiting review" everywhere: a queue entry not yet marked reviewed.
+    data["pending_reviews"] = data["review_total"]
     return jsonify(data)
+
+@session_controller.get("/api/system/model")
+@login_required
+def model_status_api():
+    """Whether the local model server is reachable and has the models evaluations need."""
+    from services.ollama_client import OllamaClient
+    client = OllamaClient()
+    models = [client.code_model, client.reasoning_model]
+    try:
+        client.validate_connectivity()
+        return jsonify(ready=True, models=models, message="")
+    except Exception as exc:
+        return jsonify(ready=False, models=models, message=str(exc).splitlines()[0])
 
 @session_controller.get("/api/audit")
 @login_required

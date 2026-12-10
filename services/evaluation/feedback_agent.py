@@ -154,6 +154,9 @@ class FeedbackAgent(BaseAgent):
             percentage=percentage,
             low_conf_list=low_conf_list,
         )
+        if input_data.get("assignment_context"):
+            # e.g. don't suggest pull requests for an individual assignment that didn't require them
+            user_prompt = input_data["assignment_context"] + "\nFit every suggestion to this context.\n\n" + user_prompt
 
         result = None
         last_errors: list[str] = []

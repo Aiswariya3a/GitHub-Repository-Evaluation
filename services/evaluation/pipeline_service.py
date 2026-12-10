@@ -29,6 +29,7 @@ class PipelineService:
         rubric_version_id: Optional[str] = None,
         force: bool = False,
         progress_callback: Optional[callable] = None,
+        settings: Optional[dict] = None,
     ) -> dict:
         """Evaluate a single repository through the full pipeline.
 
@@ -47,6 +48,7 @@ class PipelineService:
             rubric_version_id=rubric_version_id,
             force=force,
             progress_callback=progress_callback,
+            settings=settings,
         )
 
     def evaluate_session_repositories(
@@ -85,6 +87,8 @@ class PipelineService:
 
         ids = [r["id"] for r in pending]
         repo_service.mark_running(ids)
+        session = repo_service.sessions.get(session_id) or {}
+        settings = session.get("settings") or {}
 
         results = []
         errors = []
@@ -99,12 +103,14 @@ class PipelineService:
                     rubric_version_id=rubric_version_id,
                     force=force,
                     progress_callback=progress_callback,
+                    settings=settings,
                 )
                 results.append(result)
-                # Auto-queue repositories with low-confidence criteria (best-effort)
+                # Auto-queue repositories with low-confidence criteria or assignment checks (best-effort)
                 try:
                     from services.review_service import ReviewService
-                    ReviewService().auto_queue_repository(str(repo["id"]), session_id)
+                    checks = [c for c in result.get("assignment_checks") or [] if c.get("level") == "review"]
+                    ReviewService().auto_queue_repository(str(repo["id"]), session_id, checks=checks)
                 except Exception:
                     pass
                 repo_data = result.get("repo_data", {})

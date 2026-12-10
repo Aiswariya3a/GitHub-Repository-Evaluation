@@ -1,21 +1,88 @@
 {% extends "base.html" %}{% block content %}
 <div id="sessionPage" data-session-id="{{ session.id }}">
-<header class="page-heading modern-heading"><div><div class="breadcrumbs"><a href="{{ url_for('session.sessions_page') }}">Sessions</a><span>/</span><span id="crumbName">Loading</span></div><div class="title-row"><h1 id="sessionName">Loading…</h1><span id="sessionStatus" class="status-badge"></span></div><p id="sessionDescription" class="hero-copy"></p><p id="sessionRubric" class="muted"></p><p id="sessionDates" class="muted"></p></div><div class="action-row"><button class="secondary-btn" onclick="repositoryDialog.showModal()">+ Add repository</button><div class="dropdown"><button class="primary-btn" onclick="this.nextElementSibling.classList.toggle('open')">Quick actions ▾</button><div class="dropdown-menu"><button onclick="evaluateAll()">Evaluate pending</button><a id="sessionReport" href="#">Download report</a><button onclick="changeSessionStatus()">Change status</button></div></div></div></header>
-<div id="sessionError" class="api-error" hidden></div>
-<section class="stats-grid session-stats" id="sessionStats">{% for _ in range(4) %}<article class="metric-card skeleton-card"><div class="skeleton-line"></div><div class="skeleton-block"></div></article>{% endfor %}</section>
-<article class="panel progress-overview"><div><div><strong>Evaluation progress</strong><small id="progressSubtext">Loading coverage…</small></div><span id="overallProgressLabel">0%</span></div><div class="progress-bar large"><span id="overallProgressBar"></span></div><div id="progressSteps" class="progress-steps"></div></article>
-<section class="repository-workspace"><div class="workspace-heading"><div><p class="eyebrow">Repository workspace</p><h2>Repositories <span id="repositoryCount" class="count-pill">0</span></h2></div><div class="view-toggle"><button class="active">▦</button><button disabled>☷</button></div></div>
-<div class="repository-toolbar"><div class="search-field"><span>⌕</span><input id="repositorySearch" placeholder="Search repositories or roll numbers…"></div><div id="filterChips" class="filter-chips"><button class="active" data-status="All">All</button><button data-status="Pending">Pending</button><button data-status="Evaluating">Running</button><button data-status="Completed">Completed</button><button data-status="Failed">Failed</button></div><select id="repositorySort" class="compact-select"><option value="recent">Recently updated</option><option value="score">Highest score</option><option value="name">Name A–Z</option></select></div>
-<div id="bulkBar" class="bulk-bar" hidden><span><b id="selectedCount">0</b> selected</span><button onclick="bulkEvaluate()">Evaluate selected</button><button onclick="clearSelection()">Clear</button></div>
-<div id="repositoryGrid" class="repository-card-grid">{% for _ in range(6) %}<article class="repository-card skeleton-card"><div class="skeleton-line"></div><div class="skeleton-block"></div></article>{% endfor %}</div><div class="pagination"><button id="previousPage">← Previous</button><span id="pageLabel">Page 1</span><button id="nextPage">Next →</button></div></section>
+<header class="page-heading modern-heading">
+  <div>
+    <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="{{ url_for('session.sessions_page') }}">Sessions</a><span aria-hidden="true">/</span><span id="crumbName" aria-current="page">{{ session.name }}</span></nav>
+    <div class="title-row"><h1 id="sessionName">{{ session.name }}</h1><span id="sessionStatus" class="status-badge status-{{ session.status|lower }}">{{ session.status }}</span></div>
+    <p id="sessionDescription" class="hero-copy"></p>
+    <p id="sessionRubric" class="session-rubric"></p>
+    <div id="sessionSetup" class="session-setup"></div>
+    <p id="sessionDates" class="muted"></p>
+  </div>
+  <div class="action-row">
+    <button class="secondary-btn" type="button" id="addRepositoryButton">Add repositories</button>
+    <div class="dropdown">
+      <button class="primary-btn" type="button" id="quickActionsButton" aria-haspopup="true" aria-expanded="false" aria-controls="quickActionsMenu">Session actions <span aria-hidden="true">▾</span></button>
+      <div class="dropdown-menu" id="quickActionsMenu">
+        <button type="button" id="evaluatePendingButton">Evaluate pending repositories</button>
+        <a id="sessionReport" href="#">Download session report</a>
+        <button type="button" id="editSetupButton">Assignment setup</button>
+        <button type="button" id="changeStatusButton">Change status</button>
+      </div>
+    </div>
+  </div>
+</header>
+<div id="sessionError" class="api-error" role="alert" hidden></div>
+<section class="stats-grid session-stats" id="sessionStats" aria-label="Session summary">{% for _ in range(4) %}<article class="metric-card skeleton-card"><div class="skeleton-line"></div><div class="skeleton-block"></div></article>{% endfor %}</section>
+<article class="panel progress-overview"><div><div><strong>Progress</strong><small id="progressSubtext">Loading…</small></div><span id="overallProgressLabel"></span></div><div class="progress-bar large"><span id="overallProgressBar"></span></div><ol id="progressSteps" class="progress-steps"></ol></article>
+<section class="repository-workspace" aria-labelledby="repositoriesTitle">
+  <div class="workspace-heading"><h2 id="repositoriesTitle">Repositories <span id="repositoryCount" class="count-pill">0</span></h2></div>
+  <div class="repository-toolbar">
+    <div class="search-field"><span aria-hidden="true">⌕</span><input id="repositorySearch" type="search" aria-label="Search by roll number or repository" placeholder="Search roll numbers or repositories…"></div>
+    <div id="filterChips" class="filter-chips" role="group" aria-label="Show">
+      <button type="button" class="active" aria-pressed="true" data-filter="all">All</button>
+      <button type="button" aria-pressed="false" data-filter="review">Needs review</button>
+      <button type="button" aria-pressed="false" data-filter="todo">Not evaluated</button>
+      <button type="button" aria-pressed="false" data-filter="running">Running</button>
+      <button type="button" aria-pressed="false" data-filter="done">Evaluated</button>
+    </div>
+    <label class="sort-field"><span>Sort</span><select id="repositorySort" class="compact-select"><option value="roll">Roll number</option><option value="low">Lowest mark first</option><option value="high">Highest mark first</option><option value="recent">Recently updated</option></select></label>
+  </div>
+  <div id="bulkBar" class="bulk-bar" hidden><span><b id="selectedCount">0</b> selected</span><button type="button" id="bulkEvaluateButton">Evaluate selected</button><button type="button" id="clearSelectionButton">Clear selection</button></div>
+  <div id="repositoryGrid" class="repository-card-grid" aria-live="polite">{% for _ in range(6) %}<article class="repository-card skeleton-card"><div class="skeleton-line"></div><div class="skeleton-block"></div></article>{% endfor %}</div>
+  <nav class="pagination" aria-label="Pages"><button type="button" id="previousPage">← Previous</button><span id="pageLabel">Page 1</span><button type="button" id="nextPage">Next →</button></nav>
+</section>
 
-<section class="panel" id="plagiarismSection">
-    <div class="panel-header">
-        <div><p class="eyebrow">Similarity</p><h2>Plagiarism detection</h2></div>
-    </div>
-    <div id="plagiarismContent" class="table-wrap">
-        <div class="skeleton-block" style="height:60px"></div>
-    </div>
+<section class="panel" id="plagiarismSection" aria-labelledby="similarityTitle">
+  <div class="panel-header"><h2 id="similarityTitle">Similar submissions</h2></div>
+  <div id="plagiarismContent" class="table-wrap"><div class="skeleton-block" style="height:60px"></div></div>
 </section></div>
-<dialog id="repositoryDialog" class="app-dialog"><form id="repositoryForm" class="input-form"><div class="dialog-heading"><div><p class="eyebrow">New repository</p><h2>Add to session</h2></div><button class="icon-btn" type="button" onclick="repositoryDialog.close()">×</button></div><label>GitHub repository URL</label><input id="repositoryUrl" type="url" required placeholder="https://github.com/user/repository"><label>Roll number</label><input id="rollNumber" required placeholder="711725UAD136"><p id="repositoryFormError" class="row-error"></p><div class="dialog-actions"><button class="secondary-btn" type="button" onclick="repositoryDialog.close()">Cancel</button><button class="primary-btn" type="submit">Add repository</button></div></form></dialog>
+<dialog id="setupDialog" class="app-dialog setup-dialog" aria-labelledby="setupDialogTitle"><form id="setupForm" class="input-form">
+  <div class="dialog-heading"><h2 id="setupDialogTitle">Assignment setup</h2><button class="icon-btn" type="button" aria-label="Close" data-close-setup>×</button></div>
+  <p class="setup-intro">Changes apply to evaluations run from now on. Re-evaluate repositories that were already scored to apply them.</p>
+  <div id="editSessionSetup"></div>
+  <p id="setupFormError" class="row-error" role="alert"></p>
+  <div class="dialog-actions"><button class="secondary-btn" type="button" data-close-setup>Cancel</button><button class="primary-btn" type="submit">Save setup</button></div>
+</form></dialog>
+<dialog id="repositoryDialog" class="app-dialog add-repo-dialog" aria-labelledby="repositoryDialogTitle">
+  <div class="dialog-heading"><h2 id="repositoryDialogTitle">Add repositories</h2><button class="icon-btn" type="button" aria-label="Close" data-close-dialog>×</button></div>
+  <div class="segmented" role="tablist" aria-label="How to add">
+    <button type="button" role="tab" id="addModeOne" aria-selected="true" aria-controls="repositoryForm" data-add-mode="one">One repository</button>
+    <button type="button" role="tab" id="addModeBulk" aria-selected="false" aria-controls="bulkImport" tabindex="-1" data-add-mode="bulk">Upload Excel</button>
+  </div>
+  <form id="repositoryForm" class="input-form" role="tabpanel" aria-labelledby="addModeOne">
+    <label for="repositoryUrl">GitHub repository URL</label><input id="repositoryUrl" type="url" required placeholder="https://github.com/owner/repository">
+    <label for="rollNumber">Roll number</label><input id="rollNumber" required placeholder="711725UAD136">
+    <p id="repositoryFormError" class="row-error" role="alert"></p>
+    <div class="dialog-actions"><button class="secondary-btn" type="button" data-close-dialog>Cancel</button><button class="primary-btn" type="submit">Add repository</button></div>
+  </form>
+  <div id="bulkImport" class="bulk-import" role="tabpanel" aria-labelledby="addModeBulk" hidden>
+    <ol class="import-steps">
+      <li><span>Download the template and fill in one row per student: roll number and GitHub repository URL.</span><a class="secondary-btn" href="/api/repositories/import-template.xlsx" download>Download Excel template</a></li>
+      <li><span>Upload the filled-in file. Nothing is added until you confirm.</span></li>
+    </ol>
+    <label class="drop-zone" id="dropZone" for="importFile">
+      <input id="importFile" type="file" accept=".xlsx,.xlsm,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv">
+      <strong id="dropZoneTitle">Choose a file or drop it here</strong>
+      <span id="dropZoneHint">.xlsx or .csv · up to 500 repositories</span>
+    </label>
+    <p id="importError" class="row-error" role="alert"></p>
+    <div id="importPreview" hidden>
+      <p id="importSummary" class="import-summary" role="status"></p>
+      <div class="import-table-wrap"><table class="import-table"><thead><tr><th scope="col">Row</th><th scope="col">Roll number</th><th scope="col">Repository</th><th scope="col">Check</th></tr></thead><tbody id="importRows"></tbody></table></div>
+    </div>
+    <div class="dialog-actions"><button class="secondary-btn" type="button" data-close-dialog>Cancel</button><button class="primary-btn" type="button" id="importConfirm" disabled>Add repositories</button></div>
+  </div>
+</dialog>
+<script src="{{ url_for('static', filename='js/assignment_setup.js') }}"></script>
 <script src="{{ url_for('static', filename='js/session.js') }}"></script>{% endblock %}

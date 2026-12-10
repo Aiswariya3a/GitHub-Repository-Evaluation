@@ -49,6 +49,7 @@ class TestPipelineService:
             base_repo_url=None,
             rubric_version_id=None,
             force=False,
+            progress_callback=None,
         )
         assert result["pipeline_status"] == "success"
 

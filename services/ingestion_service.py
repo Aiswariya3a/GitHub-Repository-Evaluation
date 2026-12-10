@@ -1,13 +1,13 @@
 import json
 import logging
 import os
-import shutil
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
 from services.github_service import GitHubService
+from services.paths import data_dir, force_rmtree
 from services.ingestion import FileDiscoverer, CodeParser, MetricsCalculator, DeltaDetector
 from services.ingestion.snapshot_builder import SnapshotBuilder
 from repositories.ingestion_repository import IngestionRepository
@@ -52,7 +52,7 @@ class IngestionService:
         ingestion_record_id: Optional[str] = None
         stats = {}
 
-        working_dir = working_dir or os.getcwd()
+        working_dir = working_dir or str(data_dir())
         output_dir = output_dir or os.path.join(working_dir, "snapshots")
         os.makedirs(output_dir, exist_ok=True)
 
@@ -192,7 +192,7 @@ class IngestionService:
                     error = (error or "") + f"; Delta detection failed: {e}"
                 finally:
                     if base_clone_path and os.path.exists(base_clone_path):
-                        shutil.rmtree(base_clone_path, ignore_errors=True)
+                        force_rmtree(base_clone_path)
             delta_duration = int((time.monotonic() - delta_start) * 1000)
 
             # Stage 7: Build Snapshot
@@ -273,16 +273,7 @@ class IngestionService:
 
         finally:
             if clone_path and os.path.exists(clone_path):
-                shutil.rmtree(clone_path, ignore_errors=True)
-                if os.path.exists(clone_path):
-                    try:
-                        subprocess.run(
-                            ["rmdir", "/s", "/q", clone_path],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            shell=True, timeout=30,
-                        )
-                    except Exception:
-                        pass
+                force_rmtree(clone_path)
 
     def _read_source_file(self, file_path: str) -> Optional[str]:
         try:

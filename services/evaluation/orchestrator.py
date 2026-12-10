@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from typing import Optional
 
+from services.paths import data_dir
 from services.evaluation.repo_understanding_agent import RepoUnderstandingAgent
 from services.evaluation.code_understanding_agent import CodeUnderstandingAgent
 from services.evaluation.collaboration_agent import CollaborationAgent
@@ -62,7 +63,7 @@ class EvaluationOrchestrator:
         self.rubric_service = rubric_service or RubricService()
         self.evaluation_repo = evaluation_repo or EvaluationRepository()
         self.ingestion_repo = ingestion_repo or IngestionRepository()
-        self.base_working_dir = working_dir or os.getcwd()
+        self.base_working_dir = working_dir or str(data_dir())
         self.max_parallel = max_parallel_agents
         self.max_retries = max_retries
         self.execution_mode = execution_mode

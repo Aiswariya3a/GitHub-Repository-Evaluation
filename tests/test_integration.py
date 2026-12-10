@@ -4,7 +4,7 @@ Runs the complete evaluation pipeline end-to-end:
 ingestion → capability agents → rubric evaluation → feedback → persistence.
 
 This test requires:
-- A running Ollama instance with qwen2.5-coder:3b and phi-4-mini:3.8b
+- A running Ollama instance with qwen2.5-coder:3b and phi4-mini:3.8b
 - A real public GitHub repository URL
 - PostgreSQL connection (DATABASE_URL env var)
 

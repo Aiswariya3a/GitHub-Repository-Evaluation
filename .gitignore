@@ -1,15 +1,29 @@
-venv/
+# Environment / secrets
 .env
-student_reports/
+.env.*
+!example.env
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Runtime data written by the app (regenerated on demand)
 repos/
+snapshots/
+evaluations/
+student_reports/
+data/
+*.csv
+*.pdf
+!docs/*.pdf
+
+# Tooling / editors
 .planning/
 .agents/
-__pycache__/
-*.pyc
-
-/archive/
-evaluations/
-data/
-database/
-controllers/__pycache__/__init__.cpython-311.pyc
-*.csv
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

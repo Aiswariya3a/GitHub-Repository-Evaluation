@@ -20,7 +20,7 @@ def mock_ollama_client():
     client.infer.return_value = {"response": json.dumps({"result": "ok"})}
     client.validate_connectivity.return_value = {
         "connected": True,
-        "available_models": ["qwen2.5-coder:3b", "phi-4-mini:3.8b"],
+        "available_models": ["qwen2.5-coder:3b", "phi4-mini:3.8b"],
         "missing_models": [],
     }
     return client

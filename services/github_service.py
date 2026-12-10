@@ -1,21 +1,22 @@
 import logging
 import os
 import re
-import shutil
 import subprocess
 
 import requests
+
+from services.paths import force_rmtree, repos_dir
 
 
 logger = logging.getLogger(__name__)
 
 
 class GitHubService:
-    def __init__(self, token=None, clone_dir="repos"):
+    def __init__(self, token=None, clone_dir=None):
         if token is None:
             token = os.environ.get("GITHUB_TOKEN", "")
         self.token = token
-        self.clone_dir = clone_dir
+        self.clone_dir = str(clone_dir or repos_dir())
         self._session: requests.Session | None = None
 
     def _get_session(self) -> requests.Session:
@@ -114,16 +115,11 @@ class GitHubService:
         if os.path.exists(path):
             if not self._has_source_files(path):
                 print("Incomplete clone detected (only .git), re-cloning:", url)
-                shutil.rmtree(path, ignore_errors=True)
-                if os.path.exists(path):
-                    subprocess.run(
-                        ["rmdir", "/s", "/q", path],
-                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                        shell=True,
-                    )
+                force_rmtree(path)
             else:
                 return path
-        print("Cloning:", url, "\u2192", os.path.basename(path))
+        os.makedirs(self.clone_dir, exist_ok=True)
+        print("Cloning:", url, "->", os.path.basename(path))
         if subprocess.run(
             ["git", "clone", "--depth", "1", url, path],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

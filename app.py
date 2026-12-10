@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent
 
 def create_app(service_container=None):
     app = Flask(__name__)
+    # Set FLASK_SECRET_KEY in .env so logins survive restarts; random otherwise.
     app.secret_key = os.getenv("FLASK_SECRET_KEY", os.urandom(24).hex())
     app.extensions["services"] = service_container or ServiceContainer.build(ROOT)
     app.register_blueprint(SessionController.blueprint)
@@ -38,4 +39,5 @@ app = WsgiToAsgi(create_app())
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("app:app", host="0.0.0.0", port=5001, reload=False)
+    uvicorn.run("app:app", host=os.getenv("HOST", "0.0.0.0"), port=int(os.getenv("PORT", "5001")),
+                app_dir=str(ROOT), reload=False)

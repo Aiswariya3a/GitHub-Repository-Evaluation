@@ -6,7 +6,6 @@ final aggregated score. All arithmetic is pure Python with round() to
 """
 
 import logging
-from typing import Optional
 
 from models.evaluation_models import CriterionEvaluation, CategoryScore, AggregatedScore
 

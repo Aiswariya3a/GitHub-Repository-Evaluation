@@ -6,7 +6,6 @@ evaluation pipeline for type-safe score handling and serialization.
 """
 
 from dataclasses import dataclass, field
-from typing import Optional
 
 
 @dataclass

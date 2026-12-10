@@ -6,7 +6,6 @@ No database connection or Ollama instance is required.
 
 from unittest.mock import MagicMock, patch
 
-import pytest
 
 from services.evaluation.pipeline_service import PipelineService
 

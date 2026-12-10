@@ -1,7 +1,5 @@
 import re
-from pathlib import Path
 
-from models.ingestion_models import FileRecord
 
 
 class MetricsCalculator:

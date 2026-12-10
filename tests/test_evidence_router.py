@@ -4,7 +4,6 @@ Tests exact matching, substring matching, fallback behavior,
 nested path extraction, edge cases, and CriterionFileSelector.
 """
 
-import pytest
 
 from services.evaluation.evidence_router import (
     route_evidence,
@@ -12,8 +11,6 @@ from services.evaluation.evidence_router import (
     _filter_snapshot,
     _set_nested,
     CriterionFileSelector,
-    CRITERION_FILE_MAP,
-    CRITERION_CONTENT_INCLUDE,
     FILE_METADATA_FIELDS,
     EVIDENCE_ROUTING_MAP,
 )

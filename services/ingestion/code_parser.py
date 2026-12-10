@@ -1,13 +1,5 @@
 import ast
 import re
-from typing import Optional
-
-from models.ingestion_models import (
-    ClassInfo,
-    DocstringInfo,
-    FunctionInfo,
-    ImportInfo,
-)
 
 
 LANGUAGE_PATTERNS: dict[str, dict[str, re.Pattern]] = {

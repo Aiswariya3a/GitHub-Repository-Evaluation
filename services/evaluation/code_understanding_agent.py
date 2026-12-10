@@ -8,7 +8,6 @@ This agent uses the "code" Ollama model (Qwen2.5-Coder 3B) for code
 understanding tasks.
 """
 
-import json
 import logging
 from typing import Optional
 

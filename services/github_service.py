@@ -114,12 +114,12 @@ class GitHubService:
         path = os.path.join(self.clone_dir, self.sanitize_name(roll, url))
         if os.path.exists(path):
             if not self._has_source_files(path):
-                print("Incomplete clone detected (only .git), re-cloning:", url)
+                logger.info("Incomplete clone detected (only .git), re-cloning: %s", url)
                 force_rmtree(path)
             else:
                 return path
         os.makedirs(self.clone_dir, exist_ok=True)
-        print("Cloning:", url, "->", os.path.basename(path))
+        logger.info("Cloning %s -> %s", url, os.path.basename(path))
         if subprocess.run(
             ["git", "clone", "--depth", "1", url, path],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

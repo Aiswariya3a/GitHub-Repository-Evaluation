@@ -161,9 +161,7 @@ def generate_preamble(output_dir, all_rolls, eval_map, repo_map, plag_df,
     avg_score_80 = round(sum(scores_80) / evaluated_students, 2) if evaluated_students > 0 else 0
     avg_score_20 = round(sum(scores_20) / evaluated_students, 2) if evaluated_students > 0 else 0
     max_score_80 = max(scores_80) if scores_80 else 0
-    max_score_20 = max(scores_20) if scores_20 else 0
     min_score_80 = min(scores_80) if scores_80 else 0
-    min_score_20 = min(scores_20) if scores_20 else 0
     high_plag = plag_df[plag_df["similarity"] >= 0.8]
 
     # Title
@@ -351,7 +349,6 @@ def generate_pdf(session_id: str, output_dir: str) -> str:
         rubric_name = rubric_snapshot["name"]
         rubric_version = rubric_snapshot["version"]
         rubric_type = rubric_snapshot["type"]
-        rubric_config = rubric_snapshot["config"]
         rubric_max_score = rubric_snapshot["max_score"]
         category_max_scores = rubric_snapshot["category_max_scores"]
         question_titles = rubric_snapshot["question_titles"]

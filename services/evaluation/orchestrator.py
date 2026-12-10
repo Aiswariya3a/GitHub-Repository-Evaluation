@@ -22,8 +22,8 @@ from services.paths import data_dir
 from services.evaluation.repo_understanding_agent import RepoUnderstandingAgent
 from services.evaluation.code_understanding_agent import CodeUnderstandingAgent
 from services.evaluation.collaboration_agent import CollaborationAgent
-from services.evaluation.rubric_evaluation_agent import RubricEvaluationAgent, RUBRIC_EVALUATION_SYSTEM_PROMPT
-from services.evaluation.feedback_agent import FeedbackAgent, FEEDBACK_SYSTEM_PROMPT
+from services.evaluation.rubric_evaluation_agent import RubricEvaluationAgent
+from services.evaluation.feedback_agent import FeedbackAgent
 from services.evaluation.schemas import (
     REPO_UNDERSTANDING_SCHEMA,
     CODE_UNDERSTANDING_SCHEMA,
@@ -172,7 +172,7 @@ class EvaluationOrchestrator:
 
     def _run_parallel_agents(self, agents: list[tuple], session_dir: str) -> dict:
         """Run independent agents in parallel respecting max_parallel (ORC-04)."""
-        print(f"[DIAG] _run_parallel_agents: launching {len(agents)} agents (max_workers={self.max_parallel})")
+        logger.debug(f"_run_parallel_agents: launching {len(agents)} agents (max_workers={self.max_parallel})")
         results = {}
         with ThreadPoolExecutor(max_workers=self.max_parallel) as executor:
             future_map = {}
@@ -221,26 +221,26 @@ class EvaluationOrchestrator:
         self.progress_callback = progress_callback
         if self.progress_callback:
             self.progress_callback(repository_id, 5, "Queued")
-        print(f"[DIAG] Evaluate called: force={force}, session_dir={session_dir}")
+        logger.debug(f"Evaluate called: force={force}, session_dir={session_dir}")
         if force and os.path.exists(session_dir):
             shutil.rmtree(session_dir)
             os.makedirs(session_dir, exist_ok=True)
             logger.info(f"Force re-evaluation: cleared cache at {session_dir}")
-            print(f"[DIAG] Cache cleared at {session_dir}")
+            logger.debug(f"Cache cleared at {session_dir}")
         completed = self._detect_completed_steps(session_dir)
-        print(f"[DIAG] Completed steps after detection: {list(completed.keys())}")
+        logger.debug(f"Completed steps after detection: {list(completed.keys())}")
 
         # --- Step 1: Ingestion ---
         if "ingestion" not in completed:
             logger.info("Step 1: Running ingestion")
-            print(f"[DIAG] Step 1: Ingestion will run (ingestion not in completed)")
+            logger.debug("Step 1: Ingestion will run (ingestion not in completed)")
             ingestion_result = self.ingestion_service.ingest(
                 repo_url=repo_url,
                 roll_number=roll_number,
                 base_repo_url=base_repo_url,
                 repository_id=repository_id,
             )
-            print(f"[DIAG] Ingestion returned: status={ingestion_result.get('status')}, "
+            logger.debug(f"Ingestion returned: status={ingestion_result.get('status')}, "
                   f"has_snapshot={'snapshot' in ingestion_result}, "
                   f"has_rec_id={bool(ingestion_result.get('ingestion_record_id'))}, "
                   f"error={ingestion_result.get('error')}")
@@ -252,20 +252,20 @@ class EvaluationOrchestrator:
                     record = self.ingestion_repo.get_ingestion_by_id(str(rec_id))
                     snapshot = record["snapshot"] if record else None
             if not snapshot:
-                print(f"[DIAG] SNAPSHOT IS NONE. Returning early with failed status")
+                logger.debug("SNAPSHOT IS NONE. Returning early with failed status")
                 return {
                     "status": "failed",
                     "error": "Ingestion produced no snapshot",
                     "failed_agents": [],
                     "results": {},
                 }
-            print(f"[DIAG] Snapshot OK: {len(snapshot.get('files', []))} files, "
+            logger.debug(f"Snapshot OK: {len(snapshot.get('files', []))} files, "
                   f"repo_stats keys={list(snapshot.get('repo_stats', {}).keys())}")
             # Cache snapshot
             snapshot_path = self._step_output_path(session_dir, "ingestion")
             with open(snapshot_path, "w") as f:
                 json.dump(snapshot, f, indent=2, default=str)
-            print(f"[DIAG] Ingestion complete: snapshot saved ({len(snapshot.get('files', []))} files in snapshot)")
+            logger.debug(f"Ingestion complete: snapshot saved ({len(snapshot.get('files', []))} files in snapshot)")
             if self.progress_callback:
                 self.progress_callback(repository_id, 15, "Ingested repository data")
         else:
@@ -274,13 +274,13 @@ class EvaluationOrchestrator:
         # --- Step 2: Capability Extraction (parallel) ---
         if all(s in completed for s in ["repo_understanding", "code_understanding", "collaboration"]):
             logger.info("Step 2: All capability outputs found, skipping")
-            print("[DIAG] Step 2: All capability outputs found, skipping")
+            logger.debug("Step 2: All capability outputs found, skipping")
             repo_out = completed["repo_understanding"]
             code_out = completed["code_understanding"]
             collab_out = completed["collaboration"]
         else:
             logger.info("Step 2: Running capability extraction agents")
-            print("[DIAG] Step 2: Running capability extraction agents (this will call Ollama)")
+            logger.debug("Step 2: Running capability extraction agents (this will call Ollama)")
             agents = [
                 (lambda: self._run_agent_with_retry(
                     self.repo_agent, "RepoUnderstandingAgent", snapshot,
@@ -308,11 +308,11 @@ class EvaluationOrchestrator:
         # --- Step 3: Rubric Evaluation (parallel per criterion) ---
         if "criteria" in completed:
             logger.info("Step 3: Criteria evaluation output found, skipping")
-            print("[DIAG] Step 3: Criteria found, skipping")
+            logger.debug("Step 3: Criteria found, skipping")
             criterion_results = completed["criteria"]
         else:
             logger.info("Step 3: Running rubric criteria evaluation")
-            print("[DIAG] Step 3: Running criteria evaluation")
+            logger.debug("Step 3: Running criteria evaluation")
             rubric_version_id = rubric_version_id or self.rubric_service.default_version_id
             rubric = self.rubric_service.get_version(rubric_version_id)
 
@@ -387,11 +387,11 @@ class EvaluationOrchestrator:
         # --- Step 4: Score Aggregation (deterministic) ---
         if "aggregation" in completed:
             logger.info("Step 4: Aggregation output found, skipping")
-            print("[DIAG] Step 4: Aggregation found, skipping")
+            logger.debug("Step 4: Aggregation found, skipping")
             aggregated = completed["aggregation"]
         else:
             logger.info("Step 4: Aggregating scores")
-            print("[DIAG] Step 4: Aggregating scores")
+            logger.debug("Step 4: Aggregating scores")
             rubric = self.rubric_service.get_version(rubric_version_id)
             aggregated = aggregate_scores(criterion_results, rubric)
             if self.progress_callback:
@@ -404,11 +404,11 @@ class EvaluationOrchestrator:
         # --- Step 5: Feedback Generation (sequential) ---
         if "feedback" in completed:
             logger.info("Step 5: Feedback output found, skipping")
-            print("[DIAG] Step 5: Feedback found, skipping")
+            logger.debug("Step 5: Feedback found, skipping")
             feedback = completed["feedback"]
         else:
             logger.info("Step 5: Generating feedback")
-            print("[DIAG] Step 5: Generating feedback")
+            logger.debug("Step 5: Generating feedback")
             feedback_input = {
                 "aggregated_result": asdict(aggregated) if is_dataclass(aggregated) else aggregated,
                 "criterion_results": criterion_results,
@@ -489,6 +489,6 @@ class EvaluationOrchestrator:
             self.progress_callback(repository_id, 100, "Completed")
         duration = time.monotonic() - start_time
         eval_result["duration_seconds"] = round(duration, 1)
-        print(f"[DIAG] evaluate() returning: status={pipeline_status}, duration={round(duration, 1)}s")
+        logger.debug(f"evaluate() returning: status={pipeline_status}, duration={round(duration, 1)}s")
 
         return eval_result

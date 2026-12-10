@@ -5,7 +5,7 @@ services (Ollama, PostgreSQL, GitHub) are required.
 """
 
 import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 

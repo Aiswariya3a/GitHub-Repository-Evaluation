@@ -12,6 +12,8 @@ from services.ingestion import FileDiscoverer, CodeParser, MetricsCalculator, De
 from services.ingestion.snapshot_builder import SnapshotBuilder
 from repositories.ingestion_repository import IngestionRepository
 
+logger = logging.getLogger(__name__)
+
 
 class IngestionService:
     def __init__(
@@ -109,24 +111,22 @@ class IngestionService:
                 error = (error or "") + "; No source files discovered"
                 status = "partial"
                 diag = (
-                    f"[DIAG] FILE DISCOVERY ZERO FILES at {clone_path}. "
+                    f"File discovery found zero files at {clone_path}. "
                     f"Exists={os.path.exists(clone_path) if clone_path else 'N/A'}. "
                     f"IsDir={os.path.isdir(clone_path) if (clone_path and os.path.exists(clone_path)) else 'N/A'}. "
                     f"Contents={os.listdir(clone_path)[:20] if (clone_path and os.path.exists(clone_path) and os.path.isdir(clone_path)) else 'N/A'}"
                 )
-                print(diag)
-                logging.getLogger(__name__).warning(diag)
+                logger.warning(diag)
             else:
-                diag = f"[DIAG] FILE DISCOVERY OK: {len(discovered_files)} files at {clone_path}. First 5: {[f.path for f in discovered_files[:5]]}"
-                print(diag)
-                logging.getLogger(__name__).info(diag)
+                logger.debug("File discovery: %d files at %s. First 5: %s",
+                             len(discovered_files), clone_path, [f.path for f in discovered_files[:5]])
 
             # Stage 4 & 5: Parse + Metrics
             parse_metrics_start = time.monotonic()
             file_records: list[dict] = [f.to_dict() for f in discovered_files]
             metrics_results: list[dict] = []
             parse_errors = 0
-            print(f"[DIAG] Starting parse for {len(discovered_files)} files ({discover_duration}ms discover)")
+            logger.debug("Starting parse for %d files (%sms discover)", len(discovered_files), discover_duration)
 
             for file_info in discovered_files:
                 file_path = os.path.join(clone_path, file_info.path)

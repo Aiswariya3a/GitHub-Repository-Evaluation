@@ -20,8 +20,14 @@ class User(UserMixin):
         self.display_name = row.get("display_name", "")
         self.department = row.get("department", "")
         self.role = row.get("role_name", "")
-        self.is_active = row.get("is_active", True)
+        self._is_active = bool(row.get("is_active", True))
         self.force_password_change = row.get("force_password_change", False)
+
+    @property
+    def is_active(self):
+        # UserMixin defines is_active as a read-only property, so it can't be
+        # assigned in __init__; override it to reflect the users.is_active column.
+        return self._is_active
 
     def get_id(self):
         return self.id

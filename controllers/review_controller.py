@@ -1,4 +1,5 @@
 from flask import Blueprint, jsonify, request
+from flask_login import login_required, current_user
 
 from .common import services
 from services.rubric_service import RubricService
@@ -7,6 +8,7 @@ review_controller = Blueprint("review", __name__)
 
 
 @review_controller.get("/api/reviews/<session_id>")
+@login_required
 def list_queue(session_id):
     status = request.args.get("status")
     queue = services().reviews.list_queue(session_id, status)
@@ -15,6 +17,7 @@ def list_queue(session_id):
 
 
 @review_controller.get("/api/reviews/<session_id>/<repository_id>")
+@login_required
 def review_detail(session_id, repository_id):
     svc = services().reviews
     entry = svc.get_queue_entry(repository_id, session_id)
@@ -36,6 +39,7 @@ def review_detail(session_id, repository_id):
 
 
 @review_controller.post("/api/reviews/<session_id>/<repository_id>/start")
+@login_required
 def start_review(session_id, repository_id):
     svc = services().reviews
     entry = svc.get_queue_entry(repository_id, session_id)
@@ -43,23 +47,23 @@ def start_review(session_id, repository_id):
         return jsonify(error="Repository not found in review queue."), 404
     if entry.get("status") != "pending":
         return jsonify(error="Review cannot be started from current status."), 409
-    svc.start_review(repository_id, session_id)
+    svc.start_review(repository_id, session_id, user_id=current_user.id)
     return jsonify(status="in_review")
 
 
 @review_controller.post("/api/reviews/<session_id>/<repository_id>/override")
+@login_required
 def submit_override(session_id, repository_id):
     body = request.get_json(silent=True) or {}
     criterion_key = body.get("criterion_key", "")
     overridden_score = body.get("overridden_score")
     reasoning = body.get("reasoning", "")
-    performed_by = body.get("performed_by", "instructor")
     if overridden_score is None:
         return jsonify(error="overridden_score is required."), 400
     try:
         record = services().reviews.override_score(
             repository_id, session_id, criterion_key,
-            float(overridden_score), reasoning, performed_by,
+            float(overridden_score), reasoning, user_id=current_user.id,
         )
         return jsonify(record)
     except Exception as exc:
@@ -67,16 +71,18 @@ def submit_override(session_id, repository_id):
 
 
 @review_controller.post("/api/reviews/<session_id>/<repository_id>/complete")
+@login_required
 def complete_review(session_id, repository_id):
     svc = services().reviews
     entry = svc.get_queue_entry(repository_id, session_id)
     if not entry:
         return jsonify(error="Repository not found in review queue."), 404
-    svc.complete_review(repository_id, session_id)
+    svc.complete_review(repository_id, session_id, user_id=current_user.id)
     return jsonify(status="reviewed")
 
 
 @review_controller.get("/api/reviews/<session_id>/<repository_id>/audit")
+@login_required
 def audit_trail(session_id, repository_id):
     audit = services().reviews.get_audit_trail(repository_id, session_id)
     return jsonify(audit=audit)

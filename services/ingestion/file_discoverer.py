@@ -1,6 +1,7 @@
 import json
-import os
 from pathlib import Path
+
+from services.paths import EXTENSIONS_CONFIG
 
 
 SKIP_DIRS = {
@@ -29,8 +30,8 @@ class FileInfo:
 
 
 class FileDiscoverer:
-    def __init__(self, config_path: str = "config/extensions.json"):
-        self.config_path = config_path
+    def __init__(self, config_path: str | None = None):
+        self.config_path = str(config_path or EXTENSIONS_CONFIG)
         self._extension_map: dict[str, dict] = {}
         self._shebang_map: dict[str, str] = {}
         self._comment_syntax_map: dict[str, dict] = {}

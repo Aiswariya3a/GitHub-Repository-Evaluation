@@ -19,8 +19,6 @@ import pytest
 from services.evaluation.orchestrator import EvaluationOrchestrator
 from services.evaluation.schemas import (
     REPO_UNDERSTANDING_SCHEMA,
-    CODE_UNDERSTANDING_SCHEMA,
-    COLLABORATION_SCHEMA,
 )
 
 

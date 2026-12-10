@@ -8,7 +8,6 @@ collaboration analysis is analytical/synthesis work, not code understanding
 (OLL-03).
 """
 
-import json
 import logging
 from typing import Optional
 

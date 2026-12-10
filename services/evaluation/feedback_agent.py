@@ -8,7 +8,6 @@ This agent uses the "reasoning" Ollama model (Phi-4 Mini) for synthesis
 and categorization tasks per OLL-03.
 """
 
-import json
 import logging
 from typing import Optional
 
@@ -105,7 +104,6 @@ class FeedbackAgent(BaseAgent):
             dict: Validated feedback conforming to FEEDBACK_SCHEMA.
         """
         aggregated_result = input_data.get("aggregated_result", {})
-        criterion_results = input_data.get("criterion_results", [])
         low_confidence_criteria = input_data.get("low_confidence_criteria", [])
 
         # Build scores summary by grouping criteria by category
@@ -158,6 +156,7 @@ class FeedbackAgent(BaseAgent):
         )
 
         result = None
+        last_errors: list[str] = []
         for attempt in range(3):
             try:
                 if attempt == 0:

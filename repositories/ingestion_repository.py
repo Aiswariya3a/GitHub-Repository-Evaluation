@@ -1,4 +1,3 @@
-from datetime import datetime, timezone
 
 from psycopg.types.json import Jsonb
 

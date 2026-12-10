@@ -183,6 +183,37 @@ CREATE TABLE IF NOT EXISTS audit_log (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS roles (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    department TEXT NOT NULL DEFAULT '',
+    role_id UUID NOT NULL REFERENCES roles(id),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    force_password_change BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS session_shares (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    session_id UUID NOT NULL REFERENCES evaluation_sessions(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    shared_by UUID NOT NULL REFERENCES users(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE(session_id, user_id)
+);
+
+ALTER TABLE evaluation_sessions ADD COLUMN IF NOT EXISTS created_by UUID REFERENCES users(id);
+
 CREATE INDEX IF NOT EXISTS idx_review_queue_session ON review_queue(session_id, status);
 CREATE INDEX IF NOT EXISTS idx_review_queue_repository ON review_queue(repository_id);
 CREATE INDEX IF NOT EXISTS idx_score_overrides_session ON score_overrides(session_id);
@@ -213,3 +244,9 @@ CREATE INDEX IF NOT EXISTS idx_documentation_repository ON documentation(reposit
 CREATE INDEX IF NOT EXISTS idx_collaboration_repository ON collaboration(repository_id);
 CREATE INDEX IF NOT EXISTS idx_project_health_repository ON project_health(repository_id);
 CREATE INDEX IF NOT EXISTS idx_metadata_evaluation ON evaluation_metadata(evaluation_id);
+
+CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+CREATE INDEX IF NOT EXISTS idx_users_role ON users(role_id);
+CREATE INDEX IF NOT EXISTS idx_session_shares_session ON session_shares(session_id);
+CREATE INDEX IF NOT EXISTS idx_session_shares_user ON session_shares(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_created_by ON evaluation_sessions(created_by);

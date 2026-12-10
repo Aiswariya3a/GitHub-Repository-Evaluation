@@ -117,7 +117,7 @@ class RepositoryService:
             "status": row["status"], "at": row["evaluated_at"] or row["updated_at"]} for row in rows), key=lambda item: item["at"], reverse=True)[:12]
         return {"score_distribution": distribution, "technologies": self.repository.technologies_for_session(session_id), "timeline": timeline}
 
-    def search(self, query):
-        sessions, repositories = self.repository.search(query)
+    def search(self, query, user_id=None, is_admin=False):
+        sessions, repositories = self.repository.search(query, user_id, is_admin)
         return ([{"label": row["label"], "hint": f"{row['hint']} session", "url": f"/sessions/{row['id']}"} for row in sessions] +
                 [{"label": row["label"], "hint": row["hint"], "url": f"/sessions/{row['session_id']}/repositories/{row['id']}"} for row in repositories])

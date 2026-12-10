@@ -1,6 +1,9 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from database import initialize_database
+
+from .auth_service import AuthService
 from .evaluation.pipeline_service import PipelineService
 from .report_service import ReportService
 from .repository_service import RepositoryService
@@ -17,10 +20,13 @@ class ServiceContainer:
     reports: ReportService
     rubrics: RubricService
     reviews: ReviewService
+    auth: AuthService
 
     @classmethod
     def build(cls, root: Path):
-        rubrics=RubricService()
+        # Create tables before any service queries them (fresh databases start empty).
+        initialize_database()
+        rubrics = RubricService()
         sessions = SessionService(default_rubric_version_id=rubrics.default_version_id)
         repositories = RepositoryService()
         repositories.recover_interrupted_evaluations()
@@ -29,4 +35,5 @@ class ServiceContainer:
         except Exception as exc:
             raise RuntimeError(f"Failed to initialize PipelineService: {exc}") from exc
         reviews = ReviewService()
-        return cls(sessions, repositories, pipeline, ReportService(root, repositories), rubrics, reviews)
+        auth = AuthService()
+        return cls(sessions, repositories, pipeline, ReportService(root, repositories), rubrics, reviews, auth)

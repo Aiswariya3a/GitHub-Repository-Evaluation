@@ -1,16 +1,18 @@
 import json
 import logging
 import os
-import shutil
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
 from services.github_service import GitHubService
+from services.paths import data_dir, force_rmtree
 from services.ingestion import FileDiscoverer, CodeParser, MetricsCalculator, DeltaDetector
 from services.ingestion.snapshot_builder import SnapshotBuilder
 from repositories.ingestion_repository import IngestionRepository
+
+logger = logging.getLogger(__name__)
 
 
 class IngestionService:
@@ -52,7 +54,7 @@ class IngestionService:
         ingestion_record_id: Optional[str] = None
         stats = {}
 
-        working_dir = working_dir or os.getcwd()
+        working_dir = working_dir or str(data_dir())
         output_dir = output_dir or os.path.join(working_dir, "snapshots")
         os.makedirs(output_dir, exist_ok=True)
 
@@ -109,24 +111,22 @@ class IngestionService:
                 error = (error or "") + "; No source files discovered"
                 status = "partial"
                 diag = (
-                    f"[DIAG] FILE DISCOVERY ZERO FILES at {clone_path}. "
+                    f"File discovery found zero files at {clone_path}. "
                     f"Exists={os.path.exists(clone_path) if clone_path else 'N/A'}. "
                     f"IsDir={os.path.isdir(clone_path) if (clone_path and os.path.exists(clone_path)) else 'N/A'}. "
                     f"Contents={os.listdir(clone_path)[:20] if (clone_path and os.path.exists(clone_path) and os.path.isdir(clone_path)) else 'N/A'}"
                 )
-                print(diag)
-                logging.getLogger(__name__).warning(diag)
+                logger.warning(diag)
             else:
-                diag = f"[DIAG] FILE DISCOVERY OK: {len(discovered_files)} files at {clone_path}. First 5: {[f.path for f in discovered_files[:5]]}"
-                print(diag)
-                logging.getLogger(__name__).info(diag)
+                logger.debug("File discovery: %d files at %s. First 5: %s",
+                             len(discovered_files), clone_path, [f.path for f in discovered_files[:5]])
 
             # Stage 4 & 5: Parse + Metrics
             parse_metrics_start = time.monotonic()
             file_records: list[dict] = [f.to_dict() for f in discovered_files]
             metrics_results: list[dict] = []
             parse_errors = 0
-            print(f"[DIAG] Starting parse for {len(discovered_files)} files ({discover_duration}ms discover)")
+            logger.debug("Starting parse for %d files (%sms discover)", len(discovered_files), discover_duration)
 
             for file_info in discovered_files:
                 file_path = os.path.join(clone_path, file_info.path)
@@ -192,7 +192,7 @@ class IngestionService:
                     error = (error or "") + f"; Delta detection failed: {e}"
                 finally:
                     if base_clone_path and os.path.exists(base_clone_path):
-                        shutil.rmtree(base_clone_path, ignore_errors=True)
+                        force_rmtree(base_clone_path)
             delta_duration = int((time.monotonic() - delta_start) * 1000)
 
             # Stage 7: Build Snapshot
@@ -273,16 +273,7 @@ class IngestionService:
 
         finally:
             if clone_path and os.path.exists(clone_path):
-                shutil.rmtree(clone_path, ignore_errors=True)
-                if os.path.exists(clone_path):
-                    try:
-                        subprocess.run(
-                            ["rmdir", "/s", "/q", clone_path],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            shell=True, timeout=30,
-                        )
-                    except Exception:
-                        pass
+                force_rmtree(clone_path)
 
     def _read_source_file(self, file_path: str) -> Optional[str]:
         try:

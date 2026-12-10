@@ -7,7 +7,8 @@
 - ✅ **v1.0 SLM Pipeline Replacement** — Phases 1-4 (shipped 2026-07-12)
 - ✅ **v2.0 Frontend Dashboard** — Phase 5 (shipped 2026-07-13)
 - ✅ **v3.0 Executive AI Dashboard & Async Evaluation** — Phases 6-10 (shipped 2026-07-18)
-- 🔲 **v4.0 Human-in-the-Loop Review** — Phases 11-13 (in planning)
+- ✅ **v4.0 Human-in-the-Loop Review** — Phases 11-13 (shipped 2026-07-28)
+- 🚧 **v5.0 Bulk Import, Auth & Backend Optimization** — Phases 14-16 (in progress)
 
 ## Phases
 
@@ -43,11 +44,24 @@
 </details>
 
 <details>
-<summary>🔲 v4.0 Human-in-the-Loop Review (Phases 11-13) — IN PLANNING</summary>
+<summary>✅ v4.0 Human-in-the-Loop Review (Phases 11-13) — SHIPPED 2026-07-28</summary>
 
 - [x] Phase 11: HITL Data Model & Backend — Review queue schema, API endpoints, backend services — completed 2026-07-18
 - [x] Phase 12: Review Dashboard & UI — Reviewer dashboard, review workflow interface, score override controls — shipped 2026-07-18
 - [x] Phase 13: Audit Trail, Badges & Roles — Audit log, visual badges, report notes, instructor/admin distinction — completed 2026-07-21
+
+</details>
+
+<details open>
+<summary>🚧 v5.0 Bulk Import, Auth & Backend Optimization (Phases 14-16) — IN PROGRESS</summary>
+
+- [ ] Phase 14: Multi-Instructor Accounts & RBAC (4 plans)
+  - [ ] 14-01-PLAN.md — Auth schema + migration (users, roles, session_shares, HITL FK)
+  - [ ] 14-02-PLAN.md — Auth backend: UserRepository, AuthService, AuthController, Flask-Login
+  - [ ] 14-03-PLAN.md — Route protection, session ownership filtering, HITL identity integration
+  - [ ] 14-04-PLAN.md — Login page, top bar, Settings Users tab, admin user management, session sharing UI
+- [ ] Phase 15: Bulk CSV Import with Preview & Error Handling (0 plans)
+- [ ] Phase 16: Backend Evaluation Optimization (0 plans)
 
 </details>
 
@@ -68,6 +82,9 @@
 | 11. HITL Data Model & Backend | v4.0 | 2/2 | Complete | 2026-07-18 |
 | 12. Review Dashboard & UI | v4.0 | 2/2 | Complete | 2026-07-18 |
 | 13. Audit Trail, Badges & Roles | v4.0 | 2/2 | Complete | 2026-07-21 |
+| 14. Multi-Instructor Accounts | v5.0 | 0/4 | Planning | — |
+| 15. Bulk CSV Import | v5.0 | 0/0 | Planning | — |
+| 16. Backend Optimization | v5.0 | 0/0 | Planning | — |
 
 ## Coverage Map
 
@@ -90,4 +107,5 @@ Full milestone details:
 - [v1.0 SLM Pipeline Replacement](milestones/v1.0-ROADMAP.md)
 - [v2.0 Frontend Dashboard](milestones/v2.0-ROADMAP.md)
 - [v3.0 Executive AI Dashboard & Async Evaluation](milestones/v3.0-ROADMAP.md)
-- [v4.0 Human-in-the-Loop Review](milestones/v4.0-ROADMAP.md) *(in progress)*
+- [v4.0 Human-in-the-Loop Review](milestones/v4.0-ROADMAP.md) *(shipped 2026-07-28)*
+- [v5.0 Bulk Import, Auth & Backend Optimization](milestones/v5.0-ROADMAP.md) *(in progress)*

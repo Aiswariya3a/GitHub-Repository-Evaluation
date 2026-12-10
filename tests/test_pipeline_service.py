@@ -6,7 +6,6 @@ No database connection or Ollama instance is required.
 
 from unittest.mock import MagicMock, patch
 
-import pytest
 
 from services.evaluation.pipeline_service import PipelineService
 
@@ -49,6 +48,7 @@ class TestPipelineService:
             base_repo_url=None,
             rubric_version_id=None,
             force=False,
+            progress_callback=None,
         )
         assert result["pipeline_status"] == "success"
 

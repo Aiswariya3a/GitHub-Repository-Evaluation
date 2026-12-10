@@ -55,16 +55,16 @@ class RepoUnderstandingAgent(BaseAgent):
         repo_stats = input_data.get("repo_stats", {})
         files = input_data.get("files", [])
         repo_metadata = input_data.get("repository_metadata", {})
-        print(
-            f"[DIAG] RepoUnderstandingAgent snapshot: "
+        logger.debug(
+            f"RepoUnderstandingAgent snapshot: "
             f"file_count={repo_stats.get('file_count', 0)} "
             f"total_loc={repo_stats.get('total_loc', 0)} "
             f"languages={list(repo_stats.get('language_breakdown', {}).keys())} "
             f"files_in_snapshot={len(files)}"
         )
         if not files:
-            print(
-                f"[DIAG] RepoUnderstandingAgent: ZERO files in snapshot! "
+            logger.warning(
+                f"RepoUnderstandingAgent: zero files in snapshot. "
                 f"snapshot_keys={list(input_data.keys())} "
                 f"repo_stats_keys={list(repo_stats.keys())}"
             )

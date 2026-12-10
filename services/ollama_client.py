@@ -81,7 +81,7 @@ class OllamaClient:
         # Model routing map (OLL-02, OLL-03)
         self._model_map: dict[str, str] = {
             "code": os.getenv("OLLAMA_CODE_MODEL", "qwen2.5-coder:3b"),
-            "reasoning": os.getenv("OLLAMA_REASONING_MODEL", "phi-4-mini:3.8b"),
+            "reasoning": os.getenv("OLLAMA_REASONING_MODEL", "phi4-mini:3.8b"),
         }
 
         logger.info(

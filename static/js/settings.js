@@ -171,9 +171,144 @@ function loadAudit() {
   }).catch(function(err) { if (errorEl) { errorEl.hidden = false; errorEl.textContent = err.message; } });
 }
 
+/* ── User Management ─────────────────────────── */
+
+async function loadUsers() {
+  var errorEl = document.getElementById('usersError');
+  var body = document.getElementById('usersBody');
+  if (!body) return;
+  try {
+    var res = await fetch('/api/admin/users');
+    if (!res.ok) {
+      var err = await res.json();
+      if (errorEl) { errorEl.hidden = false; errorEl.textContent = err.error || 'Failed to load users.'; }
+      return;
+    }
+    var data = await res.json();
+    var users = data.users || [];
+    if (users.length === 0) {
+      body.innerHTML = '<tr><td colspan="6" class="empty-table">No users found.</td></tr>';
+      return;
+    }
+    body.innerHTML = users.map(function(u) {
+      var roleBadge = u.role_name === 'admin'
+        ? '<span class="audit-action-badge badge-blue">Admin</span>'
+        : '<span class="audit-action-badge badge-green">Instructor</span>';
+      var statusBadge = u.is_active
+        ? '<span class="audit-action-badge badge-green">Active</span>'
+        : '<span class="audit-action-badge badge-gray">Disabled</span>';
+      var createdDate = u.created_at ? new Date(u.created_at).toLocaleDateString() : '—';
+      var actions = '';
+      if (u.role_name === 'admin') {
+        actions = '<span class="settings-copy" style="font-size:0.78rem">(cannot disable)</span>';
+      } else {
+        var toggleLabel = u.is_active ? 'Disable' : 'Enable';
+        actions = '<button class="secondary-btn" onclick="toggleActive(\'' + u.id + '\', ' + u.is_active + ')">' + toggleLabel + '</button> '
+          + '<button class="secondary-btn" onclick="resetPassword(\'' + u.id + '\')">Reset Password</button>';
+      }
+      return '<tr><td>' + window.esc(u.display_name || '') + '</td>'
+        + '<td>' + window.esc(u.email || '') + '</td>'
+        + '<td>' + roleBadge + '</td>'
+        + '<td>' + statusBadge + '</td>'
+        + '<td>' + createdDate + '</td>'
+        + '<td class="action-cell">' + actions + '</td></tr>';
+    }).join('');
+  } catch (err) {
+    if (errorEl) { errorEl.hidden = false; errorEl.textContent = err.message; }
+  }
+}
+
+async function createInstructor() {
+  var email = document.getElementById('inviteEmail');
+  var name = document.getElementById('inviteName');
+  var dept = document.getElementById('inviteDepartment');
+  var errorEl = document.getElementById('usersError');
+  var resultEl = document.getElementById('inviteResult');
+  var tempPw = document.getElementById('tempPassword');
+  if (!email.value.trim() || !name.value.trim()) {
+    if (errorEl) { errorEl.hidden = false; errorEl.textContent = 'Email and display name are required.'; }
+    return;
+  }
+  if (errorEl) errorEl.hidden = true;
+  if (resultEl) resultEl.hidden = true;
+  try {
+    var res = await fetch('/api/admin/users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: email.value.trim(),
+        display_name: name.value.trim(),
+        department: dept.value.trim(),
+      }),
+    });
+    if (res.ok) {
+      var data = await res.json();
+      if (tempPw) tempPw.textContent = data.temporary_password;
+      if (resultEl) resultEl.hidden = false;
+      email.value = '';
+      name.value = '';
+      dept.value = '';
+      loadUsers();
+    } else {
+      var err = await res.json();
+      if (errorEl) { errorEl.hidden = false; errorEl.textContent = err.error || 'Failed to create user.'; }
+    }
+  } catch (err) {
+    if (errorEl) { errorEl.hidden = false; errorEl.textContent = err.message; }
+  }
+}
+
+async function toggleActive(userId, currentlyActive) {
+  var errorEl = document.getElementById('usersError');
+  try {
+    var res = await fetch('/api/admin/users/' + userId + '/toggle-active', { method: 'POST' });
+    if (res.ok) {
+      loadUsers();
+    } else {
+      var err = await res.json();
+      if (errorEl) { errorEl.hidden = false; errorEl.textContent = err.error || 'Failed to toggle user status.'; }
+    }
+  } catch (err) {
+    if (errorEl) { errorEl.hidden = false; errorEl.textContent = err.message; }
+  }
+}
+
+async function resetPassword(userId) {
+  if (!window.confirmAction) {
+    if (!confirm('Reset password for this user? They will need to change on next login.')) return;
+  } else {
+    var confirmed = await new Promise(function(resolve) {
+      window.confirmAction(
+        'Reset Password',
+        'Reset password for this user? They will need to change on next login.',
+        resolve,
+      );
+    });
+    if (!confirmed) return;
+  }
+  var errorEl = document.getElementById('usersError');
+  try {
+    var res = await fetch('/api/admin/users/' + userId + '/reset-password', { method: 'POST' });
+    if (res.ok) {
+      var data = await res.json();
+      var tempPw = document.getElementById('tempPassword');
+      if (tempPw) tempPw.textContent = data.temporary_password;
+      var resultEl = document.getElementById('inviteResult');
+      if (resultEl) resultEl.hidden = false;
+      loadUsers();
+    } else {
+      var err = await res.json();
+      if (errorEl) { errorEl.hidden = false; errorEl.textContent = err.error || 'Failed to reset password.'; }
+    }
+  } catch (err) {
+    if (errorEl) { errorEl.hidden = false; errorEl.textContent = err.message; }
+  }
+}
+
 document.addEventListener('DOMContentLoaded', function() {
   refreshStatus();
   loadAudit();
+  loadUsers();
   var af = document.getElementById('auditActionFilter');
   var sf = document.getElementById('auditSessionFilter');
   if (af) af.addEventListener('change', loadAudit);

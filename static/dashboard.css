@@ -503,3 +503,48 @@
 .rc-history-body{display:none;padding:0 14px 14px;border-top:1px solid var(--border)}
 .rc-history-open .rc-history-body{display:block}
 .rc-history-open .rc-history-toggle .rc-arrow{transform:rotate(180deg)}
+
+/* ==========================================
+   LOGIN PAGE — Branded dark-theme card
+   ========================================== */
+.login-page{display:flex;align-items:center;justify-content:center;min-height:100vh;background:var(--bg-primary);padding:24px}
+.login-card{background:var(--surface-primary);border:1px solid var(--border-primary);border-radius:12px;padding:40px;width:100%;max-width:400px;box-shadow:0 8px 32px rgba(0,0,0,0.3)}
+.login-header{text-align:center;margin-bottom:32px}
+.login-logo{display:inline-flex;align-items:center;justify-content:center;width:56px;height:56px;border-radius:12px;background:var(--accent-primary);color:#fff;font-weight:700;font-size:1.4rem;margin-bottom:16px}
+.login-header h1{font-size:1.4rem;font-weight:600;margin:0 0 4px}
+.login-subtitle{color:var(--text-secondary);font-size:0.9rem;margin:0}
+.login-form .field{margin-bottom:16px}
+.login-form label{display:block;font-size:0.85rem;font-weight:500;margin-bottom:6px;color:var(--text-secondary)}
+.login-form input{width:100%;padding:10px 14px;border-radius:8px;border:1px solid var(--border-primary);background:var(--bg-secondary);color:var(--text-primary);font-size:0.95rem;outline:none;box-sizing:border-box}
+.login-form input:focus{border-color:var(--accent-primary)}
+.login-btn{width:100%;padding:12px;font-size:1rem;font-weight:600;margin-top:8px;cursor:pointer}
+.field-error{color:var(--danger);font-size:0.85rem;margin-bottom:12px}
+.force-change-banner{margin-top:16px;padding:12px;border-radius:8px;background:var(--warning-bg,#fef3c7);color:var(--warning-text,#92400e);font-size:0.85rem}
+
+/* ==========================================
+   TOP BAR USER MENU
+   ========================================== */
+.user-menu{position:relative;margin-left:8px}
+.user-menu-trigger{display:flex;align-items:center;gap:8px;background:none;border:none;color:var(--text-primary);cursor:pointer;padding:4px 8px;border-radius:8px}
+.user-menu-trigger:hover{background:var(--bg-secondary)}
+.user-avatar{display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:8px;background:var(--accent-primary);color:#fff;font-size:0.75rem;font-weight:700;text-transform:uppercase}
+.user-name{font-size:0.85rem;font-weight:500}
+.role-badge{font-size:0.7rem;padding:2px 8px;border-radius:4px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px}
+.role-badge.admin{background:var(--accent-primary);color:#fff}
+.role-badge.instructor{background:var(--bg-tertiary,#e5e7eb);color:var(--text-secondary)}
+.user-dropdown{position:absolute;top:100%;right:0;margin-top:4px;background:var(--surface-primary);border:1px solid var(--border-primary);border-radius:8px;min-width:200px;box-shadow:0 8px 24px rgba(0,0,0,0.2);z-index:100}
+.dropdown-header{padding:12px 16px}
+.dropdown-email{font-size:0.8rem;color:var(--text-secondary)}
+.dropdown-item{display:block;width:100%;text-align:left;padding:10px 16px;background:none;border:none;color:var(--text-primary);cursor:pointer;font-size:0.85rem}
+.dropdown-item:hover{background:var(--bg-secondary)}
+.user-dropdown hr{border:none;border-top:1px solid var(--border-primary);margin:0}
+
+/* ==========================================
+   SETTINGS: USERS TAB
+   ========================================== */
+.invite-form{padding:16px 0}
+.invite-form h3{margin:0 0 4px;font-size:1rem}
+.invite-fields{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-top:12px}
+.invite-fields input{flex:1;min-width:180px;padding:8px 12px;border-radius:6px;border:1px solid var(--border-primary);background:var(--bg-secondary);color:var(--text-primary);font-size:0.85rem}
+.invite-result{margin-top:12px;padding:12px;border-radius:6px;background:var(--success-bg,#d1fae5);color:var(--success-text,#065f46)}
+.invite-result code{padding:2px 8px;background:rgba(0,0,0,0.1);border-radius:4px;font-family:monospace;font-size:1rem;user-select:all}

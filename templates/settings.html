@@ -25,6 +25,31 @@
     <div class="admin-runtime" id="runtimeBody"><div class="skeleton-line"></div><div class="skeleton-line short"></div></div>
   </article>
 
+  <article class="panel" id="usersSection">
+    <div class="panel-header bordered"><h2>Users</h2><span class="admin-badge badge-ok">User management</span></div>
+    <div id="usersError" class="api-error" hidden></div>
+    <!-- Invite form -->
+    <div class="invite-form" id="inviteForm">
+      <h3>Create Instructor Account</h3>
+      <p class="settings-copy">Create a new instructor account. The instructor will be prompted to change their password on first login.</p>
+      <div class="invite-fields">
+        <input type="email" id="inviteEmail" placeholder="Email address" required>
+        <input type="text" id="inviteName" placeholder="Display name" required>
+        <input type="text" id="inviteDepartment" placeholder="Department (optional)">
+        <button class="primary-btn" onclick="createInstructor()">Create Account</button>
+      </div>
+      <div id="inviteResult" class="invite-result" hidden>
+        <p>Account created! Temporary password: <code id="tempPassword"></code></p>
+        <p class="settings-copy">Share this password securely with the instructor.</p>
+      </div>
+    </div>
+    <!-- User table -->
+    <div class="table-wrap"><table class="data-table" id="usersTable">
+      <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
+      <tbody id="usersBody"><tr><td colspan="6" class="empty-table">Loading users...</td></tr></tbody>
+    </table></div>
+  </article>
+
   <article class="panel" id="auditSection">
     <div class="panel-header bordered"><h2>Audit Log</h2><span class="admin-badge">Activity trail</span></div>
     <div class="toolbar-group" style="padding:0 0 12px 0;display:flex;gap:10px">

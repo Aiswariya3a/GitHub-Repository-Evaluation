@@ -18,8 +18,9 @@ evaluations, criteria, metadata, and related records.
 1. `SessionController` creates a session through `SessionService`.
 2. `RepositoryController` adds a child through `RepositoryService`.
 3. `EvaluationController` queues work through `EvaluationService`.
-4. The worker entry point (`main.py`) uses `GitHubService` and
-   `AnalysisService`; the existing rubric/scoring algorithm is unchanged.
+4. `PipelineService` runs the `Orchestrator` in-process: ingestion
+   (`GitHubService` clone + snapshot), then the capability agents in
+   `services/evaluation/` via Ollama, then `ScoreAggregator`.
 5. `EvaluationRepository` saves normalized results transactionally.
 6. API reads hydrate saved PostgreSQL records immediately.
 7. `ReportController` asks `ReportService` to generate PDFs from stored rows.
@@ -27,4 +28,4 @@ evaluations, criteria, metadata, and related records.
 Evaluation state is persisted as Pending, Evaluating, Completed, or Failed.
 Interrupted Evaluating rows return to Pending on application startup. The
 service accepts an injected runner, allowing a future queue/background worker
-to replace the current subprocess without changing controllers or persistence.
+to replace the in-process pipeline without changing controllers or persistence.

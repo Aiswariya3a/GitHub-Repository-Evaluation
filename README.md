@@ -1,249 +1,125 @@
-# Automated GitHub Repository Evaluation & Plagiarism Detection
+# GitHub Repository Evaluation
 
-## Evaluation sessions
+A Flask web app for evaluating student GitHub repositories against a rubric.
+Instructors create evaluation sessions, add repositories, and run a multi-agent
+evaluation pipeline backed by a local LLM (Ollama). Results, plagiarism matches
+and human review decisions are stored in PostgreSQL, and PDF reports are
+generated on demand.
 
-The web application is organized around persistent evaluation sessions. Each
-session owns its repositories and saved evaluator output, can be resumed,
-completed, archived, or deleted, and generates PDF reports without re-running
-evaluation.
+## Quick start
 
-Run `python app.py`, open `http://localhost:5000`, create a session, add
-repositories, and evaluate the pending entries. JSON integrations are available
-under `/api/sessions`.
+Clone the repo, then run the setup for your OS. It installs whatever is
+missing (asking first), sets everything up, and runs the tests.
 
-Session and evaluation data is stored in PostgreSQL through the `services/`
-package. Set `DATABASE_URL` in `.env`; the normalized schema in
-`database/schema.sql` is initialized automatically. Existing SQLite session
-data can be imported once with `python scripts/migrate_to_postgres.py`.
+| | Set up (once) | Start the app |
+| --- | --- | --- |
+| **Windows** | `setup.cmd` (double-click, or run in cmd/PowerShell) | `run.cmd` |
+| **macOS / Linux** | `./setup.sh` | `./run.sh` |
 
-Example connection setting:
-
-```env
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/repository_evaluation
-```
-
-Create the database first, install dependencies with `pip install -r
-requirements.txt`, and then start `app.py`. The application creates tables and
-indexes on startup. The evaluator reads queued repositories from PostgreSQL and
-writes repository facts, rubric questions, criteria, final scores, metadata,
-and plagiarism matches directly back to PostgreSQL; CSV/JSON files are no
-longer used as runtime persistence.
-
-This project is a **Python-based evaluation pipeline** that:
-
-* Validates student GitHub repositories
-* Clones repositories automatically
-* Extracts and compares student-added code
-* Evaluates code using **Google Gemini API**
-* Detects plagiarism using **TF-IDF + cosine similarity**
-* Generates structured reports
-
----
-
-## Features
-
-* ✅ Repository validation (public + README check)
-* ✅ Automated cloning of multiple repos
-* ✅ Commit count extraction via GitHub API
-* ✅ Base vs student code delta detection
-* ✅ AI-based evaluation
-* ✅ Plagiarism detection (cosine similarity > 0.8)
-* ✅ CSV report generation
-
----
-
-## Project Structure
-
-```
-.
-├── repos.csv                  # Input file with repo URLs and roll numbers
-├── repos/                     # Cloned repositories (auto-generated)
-├── repo_report.csv            # Repo validation results
-├── plagiarism_report.csv      # Plagiarism detection output
-├── evaluation_report.csv      # AI evaluation results
-├── script.py                  # Main pipeline script
-├── .env                       # API keys (not committed)
-```
-
----
-
-## ⚙️ Setup
-
-### 1. Clone the project
+Then open http://localhost:5001 and sign in with the admin email and password
+printed at the end of setup (also stored in `.env`).
 
 ```bash
-git clone <your-repo-url>
-cd <project-folder>
+git clone https://github.com/Aiswariya3a/GitHub-Repository-Evaluation.git
+cd GitHub-Repository-Evaluation
+./setup.sh            # Windows: setup.cmd
 ```
 
----
+Both launchers find (or install) Python 3.11+ and run `scripts/bootstrap.py`,
+which does the same steps on every OS and is safe to re-run:
 
-### 2. Install dependencies
+1. checks for git, installing it if needed
+2. creates `venv/` and installs `requirements.txt`. A `venv/` copied from
+   another machine is detected and rebuilt.
+3. creates `.env` from `example.env` and fills in what's missing: a
+   `FLASK_SECRET_KEY`, the first admin login (`ADMIN_EMAIL`, plus a generated
+   `ADMIN_PASSWORD`), and `$GITHUB_TOKEN` if set. Existing values are kept.
+4. connects to PostgreSQL, offering to install PostgreSQL 16 natively if none
+   is running, then creates the database and applies the schema
+5. builds the app once to check it starts and that the admin account exists
+6. installs/starts Ollama and pulls the models named in `.env`
+7. runs the unit tests
+
+System packages are installed with the OS package manager: winget (Windows),
+Homebrew (macOS), or apt / dnf / pacman (Linux). Nothing requires Docker.
+
+| Option | Effect |
+| --- | --- |
+| `-y`, `--yes` | install missing tools without prompting |
+| `--no-models` | skip the Ollama model download (a few GB) |
+| `--no-tests` | skip the unit tests |
+| `--e2e` | also install Playwright + Chromium for `e2e/` |
+
+### Moving to another machine
+
+Copy or clone the project folder and run the setup again. Don't bother copying
+`venv/`; it's rebuilt automatically. To bring your data along, copy `.env`
+and move the database:
 
 ```bash
-pip install -r re+uirements.txt
+pg_dump -Fc "$DATABASE_URL" > evaluation.dump               # old machine
+pg_restore --clean --no-owner -d "$DATABASE_URL" evaluation.dump  # new machine, after setup
 ```
 
----
+## Requirements
 
-### 3. Create `.env` file
+Installed by the setup when missing:
 
-Create a file named `.env` in the root directory:
+- Python 3.11+
+- git
+- PostgreSQL 14+
+- [Ollama](https://ollama.com) with `qwen2.5-coder:3b` and `phi4-mini:3.8b`
+  (configurable in `.env`)
+- Node.js, only for the Playwright e2e tests (not installed automatically)
 
-```
-GITHUB_TOKEN=your_github_token
-```
+## Configuration
 
----
+All settings live in `.env` (see `example.env`):
 
-### 4. Prepare input CSV
+| Variable | Purpose |
+| --- | --- |
+| `HOST`, `PORT` | where the web server listens (default `0.0.0.0:5001`) |
+| `FLASK_SECRET_KEY` | signs login cookies; generated by the setup |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | first admin account, created on start while no users exist (password: 8+ chars, upper, lower, digit) |
+| `DATA_DIR` | where clones, snapshots and evaluation output go (default: project folder) |
+| `GITHUB_TOKEN` | GitHub API token; without it the API allows 60 requests/hour |
+| `DATABASE_URL` | PostgreSQL connection URL |
+| `OLLAMA_HOST`, `OLLAMA_PORT` | Ollama server address |
+| `OLLAMA_TIMEOUT` | per-request inference timeout in seconds |
+| `OLLAMA_CODE_MODEL`, `OLLAMA_REASONING_MODEL` | models used by the agents |
 
-`repos.csv` format:
+Tables and migrations (`database/schema.sql`, `database/migration_*.sql`) are
+applied automatically on app start.
 
-```
-roll_number,repo_url
-101,https://github.com/user/repo1
-102,https://github.com/user/repo2
-```
+## Tests
 
----
-
-## ▶️ How It Works
-
-### Step 1: Load repositories
-
-* Reads `repos.csv`
-* Cleans URLs and roll numbers
-
----
-
-### Step 2: Repository validation
-
-* Checks:
-
-  * Repository exists
-  * Public or private
-  * README presence
-
----
-
-### Step 3: Clone repositories
-
-* Uses `git clone --depth 1`
-* Saves repos inside `/repos`
-
----
-
-### Step 4: Code extraction
-
-* Reads all source files (`.py, .c, .cpp, .java, .js, ...`)
-* Extracts:
-
-  * Full code
-  * `trans.c` if present
-
----
-
-### Step 5: Delta detection (IMPORTANT)
-
-* Compares student repo with base repo
-* Extracts **only newly added code**
-* Ignores template/base code
-
----
-
-### Step 6: AI Evaluation (Gemini)
-
-* Evaluates:
-
-  * Self effort
-  * Code understanding
-  * Modifications
-  * Innovation
-* Returns structured JSON
-* Automatically clamps scores to allowed limits
-
----
-
-### Step 7: Plagiarism detection
-
-* Uses:
-
-  * `TfidfVectorizer`
-  * `cosine_similarity`
-* Flags similarity > **0.8**
-
----
-
-### Step 8: Report generation
-
-| File                    | Description                  |
-| ----------------------- | ---------------------------- |
-| `repo_report.csv`       | Repo validity + commit count |
-| `plagiarism_report.csv` | Similar repo pairs           |
-| `evaluation_report.csv` | AI evaluation results        |
-
----
-
-## 🧠 Key Functions
-
-* `sanitize_name()` → safe folder naming
-* `check_repo()` → GitHub API validation
-* `clone_repo()` → shallow cloning
-* `get_commit_count()` → optimized commit counting
-* `read_code()` → multi-language code extraction
-* `get_added_code()` → delta detection
-* `evaluate_code()` → Gemini-based scoring
-
----
-
-## ⚠️ Important Notes
-
-* `.env` file must NOT be committed
-* GitHub API has rate limits (use token)
-* Gemini API responses are parsed → JSON must be valid
-* Large repos may slow execution
-
----
-
-## 🛡️ .gitignore (Recommended)
-
-```
-.env
-repos/
-*.csv
-__pycache__/
+```bash
+pytest -m "not integration"     # unit tests, no external services needed
+pytest -m integration           # needs Ollama + PostgreSQL
+cd e2e && npm test              # Playwright, with the app running on :5001
 ```
 
----
+## Project layout
 
-## 🔧 Possible Improvements
+```
+app.py              Flask app factory (served by uvicorn; HOST/PORT from .env)
+controllers/        HTTP blueprints
+services/           business logic, GitHub access, ingestion, evaluation agents
+repositories/       PostgreSQL queries
+models/             domain types
+database/           connection helper, schema and migrations
+templates/, static/ UI
+pdf_gen.py          PDF report generation
+config/             language/extension map used during ingestion
+scripts/            bootstrap.py (setup), SQLite to PostgreSQL migration
+setup.*, run.*      setup and start launchers (.sh for macOS/Linux, .cmd for Windows)
+docs/               reference material (course rubric)
+tests/, e2e/        unit and browser tests
+```
 
-* Parallel repo processing (multithreading)
-* Better plagiarism threshold tuning
-* AST-based code comparison (instead of TF-IDF)
-* Retry mechanism for API failures
-* UI dashboard for reports
+Runtime folders, created under `DATA_DIR` and ignored by git: `repos/`
+(clones), `snapshots/` (ingestion snapshots), `evaluations/` (per-step
+pipeline output). PDF reports are built in a temporary folder and streamed to
+the browser.
 
----
-
-## 🧩 Use Case
-
-Ideal for:
-
-* Academic evaluations
-* Coding assignments
-* Mini-project assessments
-* Automated grading systems
-
----
-
-## 📌 Summary
-
-This system automates the entire evaluation pipeline:
-
-**Input → Clone → Analyze → Evaluate → Detect Plagiarism → Export Reports**
-
-It reduces manual effort while maintaining structured, scalable assessment.
-
----
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the request and evaluation flow.

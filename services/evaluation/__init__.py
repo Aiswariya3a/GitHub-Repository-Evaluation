@@ -34,6 +34,7 @@ __all__ = [
     "CODE_UNDERSTANDING_SYSTEM_PROMPT",
     "COLLABORATION_SYSTEM_PROMPT",
     "RUBRIC_EVALUATION_SYSTEM_PROMPT",
+    "FEEDBACK_SYSTEM_PROMPT",
     "RepoUnderstandingAgent",
     "CodeUnderstandingAgent",
     "CollaborationAgent",

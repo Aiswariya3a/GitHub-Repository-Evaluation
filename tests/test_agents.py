@@ -3,11 +3,8 @@
 All tests use mocked OllamaClient — no running Ollama instance required.
 """
 
-import json
-from unittest.mock import MagicMock, PropertyMock
 
 import jsonschema
-import pytest
 
 from services.evaluation.repo_understanding_agent import RepoUnderstandingAgent
 from services.evaluation.code_understanding_agent import CodeUnderstandingAgent

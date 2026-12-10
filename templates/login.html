@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="login-page">
+  <div class="login-card">
+    <div class="login-header">
+      <div class="login-logo">RE</div>
+      <h1>Repository Evaluation</h1>
+      <p class="login-subtitle">Sign in to your account</p>
+    </div>
+    <form id="loginForm" class="login-form">
+      <div class="field">
+        <label for="email">Email</label>
+        <input type="email" id="email" name="email" placeholder="you@institution.edu" required autocomplete="email">
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input type="password" id="password" name="password" placeholder="Enter your password" required autocomplete="current-password">
+      </div>
+      <div id="loginError" class="field-error" hidden></div>
+      <button type="submit" class="primary-btn login-btn">Sign In</button>
+    </form>
+    {% if force_password_change %}
+    <div class="force-change-banner" role="alert">
+      <p>Your password must be changed before continuing.</p>
+    </div>
+    {% endif %}
+  </div>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  var loginForm = document.getElementById('loginForm');
+  var loginError = document.getElementById('loginError');
+  if (loginForm) {
+    loginForm.addEventListener('submit', async function(e) {
+      e.preventDefault();
+      loginError.hidden = true;
+      var email = document.getElementById('email').value;
+      var password = document.getElementById('password').value;
+      try {
+        var res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: email, password: password }),
+        });
+        if (res.ok) {
+          var data = await res.json();
+          if (data.force_password_change) {
+            window.location.href = '/change-password';
+          } else {
+            window.location.href = '/';
+          }
+        } else if (res.status === 401) {
+          loginError.textContent = 'Invalid email or password.';
+          loginError.hidden = false;
+        } else {
+          var errData = await res.json();
+          loginError.textContent = errData.error || 'Login failed. Please try again.';
+          loginError.hidden = false;
+        }
+      } catch (err) {
+        loginError.textContent = 'Network error. Please check your connection and try again.';
+        loginError.hidden = false;
+      }
+    });
+  }
+});
+</script>
+{% endblock %}

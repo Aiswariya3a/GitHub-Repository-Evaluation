@@ -19,13 +19,16 @@ test.describe('Dashboard: instructor to-do list', () => {
 
     const queue = data.review_queue || [];
     if (!queue.length) {
-      await expect(list).toContainText('No AI scores need a second look');
+      await expect(list).toContainText('Nothing to review');
       return;
     }
     for (const entry of queue) {
       const row = list.locator(`a.db-row[href="/sessions/${entry.session_id}/repositories/${entry.id}?tab=review"]`);
       await expect(row).toBeVisible();
-      await expect(row).toContainText(entry.review_status === 'in_review' ? 'In review' : 'Awaiting review');
+      // One chip per row, and the most serious reason wins.
+      if (entry.rubric_mismatch) await expect(row).toContainText('Needs re-evaluation');
+      else if (entry.review_status === 'in_review') await expect(row).toContainText('Review started');
+      expect(await row.locator('.db-chip').count()).toBeLessThanOrEqual(1);
     }
     await expect(page.locator('#reviewNext')).toHaveAttribute('href', `/sessions/${queue[0].session_id}/repositories/${queue[0].id}?tab=review`);
   });

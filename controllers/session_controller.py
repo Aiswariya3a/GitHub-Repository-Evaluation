@@ -1,4 +1,4 @@
-from flask import Blueprint, jsonify, render_template, request
+from flask import Blueprint, abort, jsonify, redirect, render_template, request, send_file, url_for
 from flask_login import login_required, current_user
 
 from services.session_service import VALID_STATUSES
@@ -8,15 +8,21 @@ session_controller = Blueprint("session", __name__)
 
 @session_controller.get("/")
 @login_required
-def dashboard(): return render_template("overview.html", title="Dashboard")
+def dashboard(): return render_template("overview.html", title="Home")
 
 @session_controller.get("/sessions")
 @login_required
-def sessions_page(): return render_template("dashboard.html", title="Evaluation Sessions")
+def sessions_page(): return render_template("dashboard.html", title="Sessions")
 
 @session_controller.get("/reports")
 @login_required
-def reports_page(): return render_template("reports.html", title="Reports")
+def reports_page():
+    # Reports are downloaded from each session now; keep old links working.
+    return redirect(url_for("session.sessions_page"))
+
+@session_controller.get("/help")
+@login_required
+def help_page(): return render_template("help.html", title="Help")
 
 @session_controller.get("/reviews")
 @login_required
@@ -25,24 +31,37 @@ def reviews_page(): return render_template("reviews.html", title="Reviews")
 @session_controller.get("/audit")
 @login_required
 def audit_page():
-    logs = services().reviews.get_all_audit_logs()
+    if not current_user.is_admin(): abort(403)
     actions = services().reviews.get_distinct_actions()
     sessions_list = services().sessions.list_sessions()
-    return render_template("audit.html", title="Audit Log", logs=logs, actions=actions, sessions=sessions_list)
+    return render_template("audit.html", title="Audit log", actions=actions, sessions=sessions_list)
 
 @session_controller.get("/analytics")
 @login_required
-def analytics_page(): return render_template("analytics.html", title="Analytics")
+def analytics_page():
+    # The class overview lives on Home now.
+    return redirect(url_for("session.dashboard"))
 
 @session_controller.get("/settings")
 @login_required
-def settings_page(): return render_template("settings.html", title="Settings")
+def settings_page(): return render_template("settings.html", title="Users & settings" if current_user.is_admin() else "My account")
 
 @session_controller.get("/sessions/<session_id>")
 @login_required
 def detail(session_id):
     session, repositories, summary, plagiarism = session_context(session_id)
     return render_template("session.html", title=session["name"], session=session, repositories=repositories, summary=summary, plagiarism=plagiarism)
+
+@session_controller.get("/sessions/<session_id>/marks.xlsx")
+@login_required
+def marks_sheet(session_id):
+    """Roll number, mark and status for every repository: the sheet an instructor hands in."""
+    session = services().sessions.get_session(session_id)
+    if not session: abort(404)
+    from services.marks_export import marks_workbook
+    name = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in session["name"]).strip("-")[:60] or "session"
+    return send_file(marks_workbook(session_id), as_attachment=True, download_name=f"{name}-marks.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 @session_controller.get("/api/sessions")
 @login_required
@@ -102,10 +121,13 @@ def model_status_api():
 @session_controller.get("/api/audit")
 @login_required
 def audit_api():
+    if not current_user.is_admin(): return jsonify(error="Admin access required."), 403
     session_id = request.args.get("session_id")
     action = request.args.get("action")
-    logs = services().reviews.get_all_audit_logs(session_id, action)
-    return jsonify(logs=logs)
+    page_size = 50
+    offset = max(0, request.args.get("offset", 0, type=int))
+    logs = services().reviews.get_all_audit_logs(session_id, action, page_size + 1, offset)
+    return jsonify(logs=logs[:page_size], more=len(logs) > page_size, offset=offset)
 
 @session_controller.get("/api/system/status")
 @login_required

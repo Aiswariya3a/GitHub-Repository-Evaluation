@@ -1,0 +1,64 @@
+{% extends "base.html" %}{% block content %}
+<header class="page-heading">
+  <div>
+    <h1>Help</h1>
+    <p class="hero-copy">How marking works, and what the words in this app mean.</p>
+  </div>
+</header>
+
+<div class="help-layout">
+  <section class="panel help-section" aria-labelledby="flowTitle">
+    <h2 id="flowTitle">Marking an assignment, start to finish</h2>
+    <ol class="help-steps">
+      <li><strong>Create a session.</strong> Go to <a href="{{ url_for('session.sessions_page') }}?new=1">Sessions → New session</a>. Name it after the assignment, pick a rubric, and fill in the assignment setup (individual or team work, whether AI tools were allowed, the deadline). The setup stops the AI from guessing.</li>
+      <li><strong>Add the students’ repositories.</strong> On the session page, choose <em>Add repositories</em>. Add one at a time, or upload an Excel sheet with a roll number and GitHub link per row (a template is provided).</li>
+      <li><strong>Evaluate.</strong> Press <em>Evaluate</em>. The AI reads each repository and scores every criterion of the rubric. This takes a few minutes per student; you can leave the page.</li>
+      <li><strong>Review what the AI was unsure about.</strong> Those students show <em>Needs review</em>, and they’re listed under <a href="{{ url_for('session.reviews_page') }}">Reviews</a>. Open one, check the flagged criteria, and keep or change each score. Your score replaces the AI’s.</li>
+      <li><strong>Download the marks.</strong> When the session says <em>All marks final</em>, download the Excel marks sheet or the PDF report from the session page.</li>
+    </ol>
+  </section>
+
+  <section class="panel help-section" aria-labelledby="marksTitle">
+    <h2 id="marksTitle">How the mark out of 20 is worked out</h2>
+    <p>A rubric gives each criterion a number of points, for example “README quality: 5 points”. The AI scores every criterion; the points are added up and scaled to 20.</p>
+    <p class="help-example">31.7 of 50 rubric points → 31.7 ÷ 50 × 20 = <strong>12.7 out of 20</strong></p>
+    <p>A mark is <strong>provisional</strong> until it’s final: it hasn’t been reviewed yet, or the AI couldn’t score some criteria (those count as 0 until you score them).</p>
+    <dl class="help-bands">
+      <div><dt>Strong</dt><dd>16 to 20</dd></div>
+      <div><dt>On track</dt><dd>12 to 15.9</dd></div>
+      <div><dt>Borderline</dt><dd>8 to 11.9</dd></div>
+      <div><dt>At risk</dt><dd>below 8</dd></div>
+    </dl>
+  </section>
+
+  <section class="panel help-section" aria-labelledby="statusTitle">
+    <h2 id="statusTitle">What each status means</h2>
+    <dl class="help-glossary">
+      <div><dt>Not evaluated</dt><dd>Added, but the AI hasn’t marked it yet.</dd></div>
+      <div><dt>Evaluating</dt><dd>The AI is marking it now.</dd></div>
+      <div><dt>Failed</dt><dd>The AI couldn’t finish, usually because the repository couldn’t be downloaded or the AI wasn’t running. Evaluate it again.</dd></div>
+      <div><dt>Needs review</dt><dd>The AI was unsure about at least one criterion, or an assignment check needs a look. Waiting for you.</dd></div>
+      <div><dt>Review started</dt><dd>Someone opened the review but hasn’t finished it.</dd></div>
+      <div><dt>Reviewed</dt><dd>An instructor checked it. The mark is final.</dd></div>
+      <div><dt>Needs re-evaluation</dt><dd>It was scored with a different rubric from the session’s, so the mark can’t be used. Evaluate it again.</dd></div>
+      <div><dt>Strong, On track…</dt><dd>No review was needed; the band of the mark is shown instead.</dd></div>
+    </dl>
+  </section>
+
+  <section class="panel help-section" aria-labelledby="wordsTitle">
+    <h2 id="wordsTitle">Words used in this app</h2>
+    <dl class="help-glossary">
+      <div><dt>Session</dt><dd>One assignment: a group of students’ repositories marked against one rubric.</dd></div>
+      <div><dt>Repository</dt><dd>A student’s project on GitHub. Each student in a session has one, identified by roll number.</dd></div>
+      <div><dt>Rubric</dt><dd>The marking scheme: categories and criteria, each worth some points. The AI scores against it; you can make your own under <a href="{{ url_for('rubric.index') }}">Rubrics</a>.</dd></div>
+      <div><dt>Criterion</dt><dd>One thing being marked, such as “README quality”.</dd></div>
+      <div><dt>Review</dt><dd>An instructor checking the AI’s scores. Changing a score needs a short reason, which is kept in the audit log.</dd></div>
+      <div><dt>AI unsure</dt><dd>The AI said it was less than 50% sure of a score, so the student is sent for review.</dd></div>
+      <div><dt>Not scored</dt><dd>The AI couldn’t score a criterion at all. It counts as 0 until you score it. This is not a judgement of the student’s work.</dd></div>
+      <div><dt>Assignment check</dt><dd>Something that didn’t match the assignment setup, such as extra contributors on individual work or commits after the deadline. Checks never change the mark.</dd></div>
+      <div><dt>Commit</dt><dd>One saved change in a repository. The commit history shows who did what, and when.</dd></div>
+      <div><dt>Pull request</dt><dd>A proposed change that teammates can review before it’s merged. Only relevant for team work.</dd></div>
+    </dl>
+  </section>
+</div>
+{% endblock %}

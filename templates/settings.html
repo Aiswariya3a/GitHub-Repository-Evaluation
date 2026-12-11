@@ -1,65 +1,65 @@
 {% extends "base.html" %}{% block content %}
-<header class="page-heading"><div><p class="eyebrow">System</p><h1>Administration</h1><p class="hero-copy">Platform health, configuration, and operational statistics for the evaluation workspace.</p></div><button class="secondary-btn" onclick="refreshStatus()" style="flex:none;padding:9px 16px;font-size:.8rem">Refresh</button></header>
-
-<section class="admin-grid" id="adminApp">
-  <div class="admin-health-grid" id="healthCards">
-    <article class="admin-card skeleton-card"><div class="admin-card-icon"></div><div class="admin-card-value skeleton-line"></div><div class="admin-card-label skeleton-line short"></div></article>
-    <article class="admin-card skeleton-card"><div class="admin-card-icon"></div><div class="admin-card-value skeleton-line"></div><div class="admin-card-label skeleton-line short"></div></article>
-    <article class="admin-card skeleton-card"><div class="admin-card-icon"></div><div class="admin-card-value skeleton-line"></div><div class="admin-card-label skeleton-line short"></div></article>
-    <article class="admin-card skeleton-card"><div class="admin-card-icon"></div><div class="admin-card-value skeleton-line"></div><div class="admin-card-label skeleton-line short"></div></article>
+<header class="page-heading">
+  <div>
+    <h1>{{ 'Users & settings' if current_user.is_admin() else 'My account' }}</h1>
+    <p class="hero-copy">{{ 'Your account, the instructors who can sign in, and whether the AI is ready.' if current_user.is_admin() else 'Your account details and password.' }}</p>
   </div>
+</header>
 
-  <div class="admin-two-col">
-    <article class="panel">
-      <div class="panel-header bordered"><h2>Database Tables</h2><span class="admin-badge" id="dbStatusBadge">Checking...</span></div>
-      <div class="admin-table-wrap" id="dbTableBody"><div class="skeleton-line"></div><div class="skeleton-line short"></div></div>
-    </article>
-    <article class="panel">
-      <div class="panel-header bordered"><h2>Configuration</h2><span class="admin-badge">Read-only</span></div>
-      <div class="admin-config-list" id="configBody"><div class="skeleton-line"></div><div class="skeleton-line"></div><div class="skeleton-line short"></div></div>
-    </article>
-  </div>
+<div class="settings-stack">
+  <section class="panel" aria-labelledby="accountTitle">
+    <div class="panel-header bordered"><h2 id="accountTitle">My account</h2></div>
+    <dl class="account-facts">
+      <div><dt>Name</dt><dd>{{ current_user.display_name or '—' }}</dd></div>
+      <div><dt>Email</dt><dd>{{ current_user.email }}</dd></div>
+      <div><dt>Role</dt><dd>{{ 'Admin' if current_user.is_admin() else 'Instructor' }}</dd></div>
+    </dl>
+    <form id="passwordForm" class="form-grid" novalidate>
+      <h3 class="form-grid-title" id="passwordTitle">Change password</h3>
+      {% if current_user.force_password_change %}<p class="card-note is-warn" id="mustChange">You’re signed in with a temporary password. Choose your own password to finish setting up your account.</p>{% endif %}
+      <label class="field"><span>Current password</span><input type="password" id="currentPassword" autocomplete="current-password" required></label>
+      <label class="field"><span>New password</span><input type="password" id="newPassword" autocomplete="new-password" minlength="8" required></label>
+      <label class="field"><span>Repeat new password</span><input type="password" id="repeatPassword" autocomplete="new-password" required></label>
+      <p id="passwordMessage" class="form-message" role="alert" hidden></p>
+      <div class="form-actions"><button class="primary-btn" type="submit">Change password</button></div>
+    </form>
+  </section>
 
-  <article class="panel">
-    <div class="panel-header bordered"><h2>Runtime</h2><span class="admin-badge">Server info</span></div>
-    <div class="admin-runtime" id="runtimeBody"><div class="skeleton-line"></div><div class="skeleton-line short"></div></div>
-  </article>
-
-  <article class="panel" id="usersSection">
-    <div class="panel-header bordered"><h2>Users</h2><span class="admin-badge badge-ok">User management</span></div>
-    <div id="usersError" class="api-error" hidden></div>
-    <!-- Invite form -->
-    <div class="invite-form" id="inviteForm">
-      <h3>Create Instructor Account</h3>
-      <p class="settings-copy">Create a new instructor account. The instructor will be prompted to change their password on first login.</p>
-      <div class="invite-fields">
-        <input type="email" id="inviteEmail" placeholder="Email address" required>
-        <input type="text" id="inviteName" placeholder="Display name" required>
-        <input type="text" id="inviteDepartment" placeholder="Department (optional)">
-        <button class="primary-btn" onclick="createInstructor()">Create Account</button>
-      </div>
-      <div id="inviteResult" class="invite-result" hidden>
-        <p>Account created! Temporary password: <code id="tempPassword"></code></p>
-        <p class="settings-copy">Share this password securely with the instructor.</p>
-      </div>
+  {% if current_user.is_admin() %}
+  <section class="panel" id="usersSection" aria-labelledby="usersTitle">
+    <div class="panel-header bordered"><div><h2 id="usersTitle">Instructors</h2><p class="panel-sub">People who can sign in and evaluate sessions.</p></div></div>
+    <div id="usersError" class="api-error" role="alert" hidden></div>
+    <form id="inviteForm" class="form-grid invite-grid" novalidate>
+      <h3 class="form-grid-title">Add an instructor</h3>
+      <label class="field"><span>Email</span><input type="email" id="inviteEmail" autocomplete="off" required></label>
+      <label class="field"><span>Name</span><input type="text" id="inviteName" autocomplete="off" required></label>
+      <label class="field"><span>Department <em>optional</em></span><input type="text" id="inviteDepartment" autocomplete="off"></label>
+      <div class="form-actions"><button class="primary-btn" type="submit">Add instructor</button></div>
+    </form>
+    <div id="inviteResult" class="invite-result" role="status" hidden>
+      <p><strong id="inviteResultTitle">Account created.</strong> Temporary password: <code id="tempPassword"></code></p>
+      <p class="panel-sub">Give it to the instructor privately. They'll choose their own password the first time they sign in.</p>
     </div>
-    <!-- User table -->
-    <div class="table-wrap"><table class="data-table" id="usersTable">
-      <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
-      <tbody id="usersBody"><tr><td colspan="6" class="empty-table">Loading users...</td></tr></tbody>
+    <div class="table-wrap"><table class="data-table stack-table" id="usersTable">
+      <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Added</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+      <tbody id="usersBody"><tr><td colspan="6" class="empty-table">Loading…</td></tr></tbody>
     </table></div>
-  </article>
+  </section>
 
-  <article class="panel" id="auditSection">
-    <div class="panel-header bordered"><h2>Audit Log</h2><span class="admin-badge">Activity trail</span></div>
-    <div class="toolbar-group" style="padding:0 0 12px 0;display:flex;gap:10px">
-      <select id="auditActionFilter" class="compact-select"><option value="">All actions</option></select>
-      <select id="auditSessionFilter" class="compact-select"><option value="">All sessions</option></select>
-    </div>
-    <div id="auditError" class="api-error" hidden></div>
-    <div class="table-wrap"><table class="data-table" id="auditTable"><thead><tr><th>Timestamp</th><th>Session</th><th>Repository</th><th>Action</th><th>Performed By</th><th>Details</th></tr></thead><tbody id="auditBody"><tr><td colspan="6" class="empty-table">Loading audit entries...</td></tr></tbody></table></div>
-  </article>
-</section>
+  <section class="panel" aria-labelledby="systemTitle">
+    <div class="panel-header bordered"><div><h2 id="systemTitle">System status</h2><p class="panel-sub">Whether evaluations can run right now.</p></div><button class="secondary-btn" type="button" onclick="refreshStatus()">Check again</button></div>
+    <ul class="status-list" id="statusList" aria-live="polite"><li class="skeleton-line"></li><li class="skeleton-line short"></li></ul>
+    <details class="tech-details">
+      <summary>Technical details</summary>
+      <div class="tech-grid">
+        <div><h3>Configuration</h3><dl class="kv-list" id="configBody"></dl></div>
+        <div><h3>Server</h3><dl class="kv-list" id="runtimeBody"></dl></div>
+        <div><h3>Stored records</h3><dl class="kv-list" id="dbTableBody"></dl></div>
+      </div>
+    </details>
+  </section>
+  {% endif %}
+</div>
 
 <script src="{{ url_for('static', filename='js/settings.js') }}"></script>
 {% endblock %}

@@ -68,8 +68,8 @@ test.describe('Assignment setup', () => {
     const legacy = sessions.find((s: any) => !s.settings || !s.settings.work_mode);
     test.skip(!legacy, 'every session has a setup');
     await page.goto(`/sessions/${legacy.id}`);
-    await expect(page.locator('#sessionSetup')).toContainText('Assignment setup missing');
-    await page.locator('#sessionSetup [data-edit-setup]').click();
+    await expect(page.locator('#setupBanner')).toContainText('Tell the AI about this assignment');
+    await page.locator('#setupBanner [data-edit-setup]').click();
     await expect(page.locator('#setupDialog')).toBeVisible();
   });
 

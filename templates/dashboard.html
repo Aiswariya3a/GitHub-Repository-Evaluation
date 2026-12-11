@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block content %}
-<header class="page-heading dashboard-heading">
-  <div><h1>Evaluation sessions</h1><p class="hero-copy">Each session evaluates one assignment’s student repositories against a rubric.</p></div>
+<header class="page-heading">
+  <div><h1>Sessions</h1><p class="hero-copy">A session is one assignment: the students’ GitHub repositories, marked against one rubric.</p></div>
   <button class="primary-btn" type="button" onclick="openSessionDialog()">New session</button>
 </header>
 
@@ -11,8 +11,7 @@
   <div class="session-group"><div class="section-title"><span class="status-dot completed-dot"></span><h2>Completed sessions</h2><span class="count-pill" id="completedCount">0</span></div><div class="session-card-grid" id="completedSessions"></div></div>
 </section>
 
-<dialog id="sessionDialog" class="app-dialog" aria-labelledby="sessionDialogTitle"><form id="sessionForm" class="input-form"><div class="dialog-heading"><h2 id="sessionDialogTitle">New session</h2><button class="icon-btn" type="button" aria-label="Close" onclick="sessionDialog.close()">×</button></div><label for="sessionName">Session name</label><input id="sessionName" required placeholder="Semester 5 · Batch A"><label for="sessionDescription">Description <span class="muted">optional</span></label><textarea id="sessionDescription" rows="3" placeholder="Add context for this evaluation batch"></textarea><label for="sessionRubric">Evaluation rubric</label><select id="sessionRubric" class="form-select" required><option>Loading rubrics…</option></select><div class="rubric-selection-actions"><button type="button" class="table-btn" onclick="duplicateSelectedRubric()">Duplicate selected</button><a class="table-btn" href="/rubrics/new">Create from scratch</a></div><section class="setup-section" aria-labelledby="newSetupTitle"><h3 id="newSetupTitle">Assignment setup</h3><p class="setup-intro">Tell the evaluator how the work was meant to be done, so it doesn’t have to guess.</p><div id="newSessionSetup"></div></section><p id="formError" class="row-error" role="alert"></p><div class="dialog-actions"><button class="secondary-btn" type="button" onclick="sessionDialog.close()">Cancel</button><button class="primary-btn" type="submit">Create session</button></div></form></dialog>
+{% include "_session_dialog.html" %}
 
-<script src="{{ url_for('static', filename='js/assignment_setup.js') }}"></script>
 <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
 {% endblock %}

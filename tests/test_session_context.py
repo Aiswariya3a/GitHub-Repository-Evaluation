@@ -72,5 +72,5 @@ def test_missing_page_is_branded_for_people_and_json_for_the_api():
     client = app.test_client()
     page = client.get("/no-such-page")
     api = client.get("/api/no-such-thing")
-    assert page.status_code == 404 and b"Page not found" in page.data and b"Dashboard" in page.data
+    assert page.status_code == 404 and b"Page not found" in page.data and b">Home<" in page.data
     assert api.status_code == 404 and api.get_json()["error"]

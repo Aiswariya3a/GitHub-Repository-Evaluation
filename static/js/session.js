@@ -4,23 +4,23 @@ document.addEventListener('DOMContentLoaded', function() {
     var sid = page.dataset.sessionId;
     var data = null, lastPayload = '', filter = 'all', query = '', sort = 'roll', pageNum = 1;
     var PAGE_SIZE = 12;
-    var selected = new Set();
+    var selected = new Set(), visible = [];
     var el = function(id) { return document.getElementById(id); };
     var esc = window.esc;
 
-    function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
+    var plural = window.plural;
     function repoName(url) { return String(url || '').replace(/^https?:\/\/(www\.)?github\.com\//i, '').replace(/\.git$/i, '').replace(/\/$/, ''); }
     function repoHref(r) { return '/sessions/' + sid + '/repositories/' + r.id; }
     function hasMark(r) { return r.normalized !== null && r.normalized !== undefined; }
 
     // One status per repository. What the instructor must act on comes first, then the mark band.
     function cardStatus(r) {
-        if (r.status === 'Evaluating') return 'Running';
+        if (r.status === 'Evaluating') return 'Evaluating';
         if (r.status === 'Failed') return 'Failed';
         if (r.status === 'Pending') return 'Not evaluated';
-        if (r.rubric_mismatch) return 'Scored with another rubric';
-        if (r.review_status === 'in_review') return 'In review';
-        if (r.needs_review) return 'Awaiting review';
+        if (r.rubric_mismatch) return 'Needs re-evaluation';
+        if (r.review_status === 'in_review') return 'Review started';
+        if (r.needs_review) return 'Needs review';
         if (r.has_review) return 'Reviewed';
         return r.display_status || 'No AI score';
     }
@@ -30,24 +30,24 @@ document.addEventListener('DOMContentLoaded', function() {
         var status = cardStatus(r), roll = esc(r.roll_number);
         var notes = [];
         if (r.error && r.status === 'Failed') notes.push('<p class="card-note is-risk">' + esc(r.error) + '</p>');
-        if (done && !r.rubric_mismatch && r.unevaluated_count) notes.push('<p class="card-note is-warn">' + plural(r.unevaluated_count, 'criterion', 'criteria') + ' not evaluated by the AI</p>');
+        if (done && !r.rubric_mismatch && r.unevaluated_count) notes.push('<p class="card-note is-warn">' + plural(r.unevaluated_count, 'criterion', 'criteria') + ' not scored by the AI</p>');
         (r.assignment_checks || []).filter(function(c) { return c.level === 'review'; }).slice(0, 2).forEach(function(c) {
             notes.push('<p class="card-note is-warn">' + esc(c.title) + '</p>');
         });
-        if (r.needs_review && r.low_confidence_count) notes.push('<p class="card-note">' + plural(r.low_confidence_count, 'uncertain criterion', 'uncertain criteria') + '</p>');
+        if (r.needs_review && r.low_confidence_count) notes.push('<p class="card-note">AI unsure about ' + plural(r.low_confidence_count, 'criterion', 'criteria') + '</p>');
         var mark = hasMark(r)
             ? Number(r.normalized).toFixed(1) + '<small>/20</small>'
             : '<span class="muted" title="' + (done ? 'Imported without an AI score' : 'Not evaluated yet') + '">—</span>';
-        var actions = '<a href="' + repoHref(r) + '">Open</a>' +
-            (r.needs_review ? '<a href="' + repoHref(r) + '?tab=review">Review scores</a>' : '') +
-            (done ? '<a href="' + repoHref(r) + '/report">Download report</a><button type="button" data-action="reevaluate" data-id="' + r.id + '">Re-evaluate</button>'
-                  : running ? '' : '<button type="button" data-action="evaluate" data-id="' + r.id + '">Evaluate now</button>') +
-            '<button type="button" class="danger-text" data-action="delete" data-id="' + r.id + '">Delete</button>';
+        var actions = '<a role="menuitem" href="' + repoHref(r) + '">Open</a>' +
+            (r.needs_review ? '<a role="menuitem" href="' + repoHref(r) + '?tab=review">Review marks</a>' : '') +
+            (done ? (hasMark(r) ? '<a role="menuitem" href="' + repoHref(r) + '/report">Download PDF report</a>' : '') + '<button type="button" role="menuitem" data-action="reevaluate" data-id="' + r.id + '">Evaluate again</button>'
+                  : running ? '' : '<button type="button" role="menuitem" data-action="evaluate" data-id="' + r.id + '">Evaluate now</button>') +
+            '<button type="button" role="menuitem" class="danger-text" data-action="delete" data-id="' + r.id + '">Delete…</button>';
         return '<article class="repository-card' + (selected.has(r.id) ? ' selected' : '') + '">' +
             '<div class="repository-card-top">' +
-            '<label class="check"><input type="checkbox" data-select="' + r.id + '" aria-label="Select ' + roll + '"' + (selected.has(r.id) ? ' checked' : '') + '><span aria-hidden="true"></span></label>' +
+            '<label class="check" title="Select to evaluate several at once"><input type="checkbox" data-select="' + r.id + '" aria-label="Select ' + roll + '"' + (selected.has(r.id) ? ' checked' : '') + '><span aria-hidden="true"></span></label>' +
             '<span class="status-badge ' + window.statusTone(status) + '">' + esc(status) + '</span>' +
-            '<div class="context-menu"><button type="button" aria-haspopup="true" aria-expanded="false" aria-label="Actions for ' + roll + '">•••</button><div>' + actions + '</div></div></div>' +
+            '<div class="context-menu"><button type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Actions for ' + roll + '">' + window.dotsIcon + '</button><div role="menu">' + actions + '</div></div></div>' +
             '<a class="repository-card-title" href="' + repoHref(r) + (r.needs_review ? '?tab=review' : '') + '"><strong>' + roll + '</strong><small>' + esc(repoName(r.repo_url)) + '</small></a>' +
             '<div class="repository-metrics">' +
             '<div><span>AI mark</span><strong>' + mark + '</strong></div>' +
@@ -79,9 +79,11 @@ document.addEventListener('DOMContentLoaded', function() {
         });
         var pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
         pageNum = Math.min(pageNum, pages);
-        el('repositoryGrid').innerHTML = rows.slice((pageNum - 1) * PAGE_SIZE, pageNum * PAGE_SIZE).map(card).join('') ||
+        visible = rows.slice((pageNum - 1) * PAGE_SIZE, pageNum * PAGE_SIZE);
+        el('selectAll').checked = visible.length > 0 && visible.every(function(r) { return selected.has(r.id); });
+        el('repositoryGrid').innerHTML = visible.map(card).join('') ||
             '<div class="polished-empty wide"><strong>' + (data && data.repositories.length ? 'No repositories match' : 'No repositories yet') + '</strong><p>' +
-            (data && data.repositories.length ? 'Clear the search or choose another filter.' : 'Add student repositories to evaluate them against this session’s rubric.') + '</p></div>';
+            (data && data.repositories.length ? 'Clear the search or choose another filter.' : 'Add each student’s GitHub link, one at a time or from an Excel sheet.') + '</p></div>';
         el('repositoryCount').textContent = rows.length;
         el('pageLabel').textContent = 'Page ' + pageNum + ' of ' + pages;
         el('previousPage').disabled = pageNum === 1;
@@ -102,11 +104,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function renderPlagiarism(plagiarism) {
         var container = el('plagiarismContent');
-        if (!plagiarism || !plagiarism.length) {
-            container.innerHTML = '<p class="muted panel-empty">No similar pairs found. Run the similarity check after evaluating to compare submissions.</p>';
-            return;
-        }
-        container.innerHTML = '<table class="data-table"><thead><tr><th scope="col">Roll number</th><th scope="col">Roll number</th><th scope="col">Similarity</th></tr></thead><tbody>' +
+        el('plagiarismSection').hidden = !(plagiarism && plagiarism.length);
+        if (!plagiarism || !plagiarism.length) return;
+        container.innerHTML = '<table class="data-table"><thead><tr><th scope="col">Student</th><th scope="col">Similar to</th><th scope="col">How alike</th></tr></thead><tbody>' +
             plagiarism.map(function(p) {
                 var high = Number(p.similarity) >= 0.8;
                 return '<tr><td>' + esc(p.roll1) + '</td><td>' + esc(p.roll2) + '</td><td><span class="' + (high ? 'status-badge status-at-risk' : '') + '">' + (Number(p.similarity) * 100).toFixed(1) + '%</span></td></tr>';
@@ -128,33 +128,58 @@ document.addEventListener('DOMContentLoaded', function() {
         el('sessionDates').textContent = 'Created ' + window.date(s.created_at) + ' · Updated ' + window.date(s.updated_at);
         renderSetup(s);
         el('sessionReport').href = '/sessions/' + sid + '/report';
+        el('sessionMarks').href = '/sessions/' + sid + '/marks.xlsx';
+        el('changeStatusButton').textContent = s.status === 'Active' ? 'Mark session as completed' : 'Reopen session';
 
-        var actionParts = [];
-        if (x.awaiting_review) actionParts.push(x.awaiting_review + ' to review');
-        if (x.failed) actionParts.push(x.failed + ' failed');
-        if (x.pending - x.failed) actionParts.push((x.pending - x.failed) + ' not evaluated');
-        el('sessionStats').innerHTML =
-            '<article class="metric-card"><p class="metric-label">Repositories</p><p class="metric-value">' + x.total + '</p><span class="metric-caption">' + x.completed + ' evaluated</span></article>' +
-            '<button type="button" class="metric-card metric-button" id="needsActionTile"' + (x.needs_action ? '' : ' disabled') + '><span class="metric-label">Needs action</span><span class="metric-value' + (x.needs_action ? ' is-warn' : '') + '">' + x.needs_action + '</span><span class="metric-caption">' + (actionParts.join(' · ') || 'Nothing waiting on you') + '</span></button>' +
-            '<article class="metric-card"><p class="metric-label">Reviewed</p><p class="metric-value">' + x.reviewed + '<small> of ' + x.queued + '</small></p><span class="metric-caption">' + (x.queued ? 'AI scores sent for review' : 'No scores were sent for review') + '</span></article>' +
-            '<article class="metric-card"><p class="metric-label">Class average</p><p class="metric-value">' + (x.average === null ? '—' : x.average.toFixed(1) + '<small>/20</small>') + '</p><span class="metric-caption">' + (x.scored ? 'from ' + plural(x.scored, 'AI mark') : 'No AI marks yet') + '</span></article>';
-        var tile = el('needsActionTile');
-        if (tile) tile.onclick = function() { setFilter(x.awaiting_review ? 'review' : 'todo'); el('repositoriesTitle').scrollIntoView({ behavior: 'smooth' }); };
+        var repos = d.repositories || [];
+        var isFinal = function(r) {
+            return r.status === 'Completed' && hasMark(r) && !r.rubric_mismatch && !r.needs_review && !(r.unevaluated_count && !r.has_review);
+        };
+        var finalCount = repos.filter(isFinal).length;
+        var running = repos.filter(FILTERS.running).length;
+        var todo = repos.filter(FILTERS.todo).length;
+        var waiting = repos.filter(FILTERS.review);
+        var facts = [
+            ['Students', x.total],
+            ['Marked by the AI', x.scored],
+            ['To review', waiting.length, waiting.length ? 'is-warn' : ''],
+            ['Marks final', finalCount + '<small> of ' + x.total + '</small>'],
+            ['Class average', x.average === null ? '—' : x.average.toFixed(1) + '<small>/20</small>']
+        ];
+        if (todo) facts.splice(2, 0, ['Not evaluated', todo, x.failed ? 'is-risk' : '']);
+        el('sessionStats').innerHTML = '<dl class="summary-facts">' + facts.map(function(f) {
+            return '<div><dt>' + f[0] + '</dt><dd class="' + (f[2] || '') + '">' + f[1] + '</dd></div>';
+        }).join('') + '</dl>';
 
-        var reviewedAll = x.queued ? x.reviewed === x.queued : true;
-        var evaluatedAll = x.total > 0 && x.completed === x.total;
-        var pct = x.total ? Math.round(x.completed / x.total * 100) : 0;
-        el('overallProgressLabel').textContent = x.total ? (evaluatedAll && reviewedAll ? 'Ready to finalize' : pct + '% evaluated') : '';
-        el('overallProgressBar').style.width = pct + '%';
+        var next = window.sessionNextStep({ repository_count: x.total, evaluated_count: x.completed, running_count: running, awaiting_review: waiting.length });
+        if (x.total && x.completed === x.total && !waiting.length && !running) next = { text: finalCount === x.total ? 'All marks final' : 'Check the notes on each repository', tone: finalCount === x.total ? 'is-ok' : 'is-warn' };
+        el('overallProgressLabel').textContent = x.total ? next.text : '';
+        el('overallProgressLabel').className = 'next-step ' + next.tone;
+        var evalPct = x.total ? x.completed / x.total * 100 : 0, finalPct = x.total ? finalCount / x.total * 100 : 0;
+        el('finalProgressBar').style.width = finalPct + '%';
+        el('overallProgressBar').style.width = Math.max(0, evalPct - finalPct) + '%';
+        el('progressBarLabel').setAttribute('aria-label', x.completed + ' of ' + x.total + ' evaluated, ' + finalCount + ' final');
         el('progressSubtext').textContent = x.total
-            ? x.completed + ' of ' + x.total + ' evaluated' + (x.queued ? ' · ' + x.reviewed + ' of ' + x.queued + ' reviewed' : '')
+            ? x.completed + ' of ' + x.total + ' evaluated · ' + finalCount + ' of ' + x.total + ' final'
             : 'Add repositories to start';
-        var steps = [['Session created', true], ['Repositories added', x.total > 0],
-            ['Evaluated ' + x.completed + ' of ' + x.total, evaluatedAll],
-            [x.queued ? 'Reviewed ' + x.reviewed + ' of ' + x.queued : 'No reviews needed', evaluatedAll && reviewedAll]];
+        var evaluatedAll = x.total > 0 && x.completed === x.total;
+        var steps = [['Repositories added', x.total > 0],
+            ['Evaluated by the AI: ' + x.completed + ' of ' + x.total, evaluatedAll],
+            [waiting.length ? 'Reviewed: ' + plural(waiting.length, 'mark') + ' left' : (x.queued ? 'All reviews done' : 'No reviews needed'), evaluatedAll && !waiting.length],
+            ['Marks final: ' + finalCount + ' of ' + x.total, x.total > 0 && finalCount === x.total]];
         el('progressSteps').innerHTML = steps.map(function(v, i) {
-            return '<li class="' + (v[1] ? 'done' : '') + '"><i aria-hidden="true">' + (v[1] ? '✓' : i + 1) + '</i>' + esc(v[0]) + (v[1] ? '<span class="sr-only"> (done)</span>' : '') + '</li>';
+            return '<li class="' + (v[1] ? 'done' : '') + '"><i aria-hidden="true">' + (v[1] ? window.checkIcon : i + 1) + '</i>' + esc(v[0]) + (v[1] ? '<span class="sr-only"> (done)</span>' : '') + '</li>';
         }).join('');
+
+        // The one thing to do next is the main button.
+        var primary = el('primaryAction');
+        primary.hidden = false; primary.disabled = false; primary.onclick = null;
+        el('addRepositoryButton').hidden = !x.total;
+        if (!x.total) { primary.textContent = 'Add repositories'; primary.onclick = function() { el('addRepositoryButton').click(); }; }
+        else if (todo && !running) { primary.textContent = 'Evaluate ' + plural(todo, 'repository', 'repositories'); primary.onclick = evaluatePending; }
+        else if (running) { primary.textContent = plural(running, 'evaluation') + ' running…'; primary.disabled = true; }
+        else if (waiting.length) { primary.textContent = 'Review ' + plural(waiting.length, 'mark'); primary.onclick = function() { location.href = repoHref(waiting[0]) + (waiting[0].rubric_mismatch ? '' : '?tab=review'); }; }
+        else { primary.textContent = 'Download marks'; primary.onclick = function() { location.href = '/sessions/' + sid + '/marks.xlsx'; }; }
 
         renderRepositories();
         renderPlagiarism(d.plagiarism);
@@ -162,7 +187,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Leave the page alone while the instructor is using a menu or typing, so a refresh never closes it.
     function busy() {
-        return !!document.querySelector('#sessionPage .context-menu > div.open, #quickActionsMenu.open') ||
+        return !!document.querySelector('#sessionPage .context-menu > div.open, [data-menu][aria-expanded="true"]') ||
             (document.activeElement && document.activeElement.closest && !!document.activeElement.closest('#repositoryGrid'));
     }
 
@@ -194,7 +219,7 @@ document.addEventListener('DOMContentLoaded', function() {
     async function evaluateOne(id, again) {
         var repo = find(id);
         if (!repo) return;
-        if (again && !await window.confirmAction('Re-evaluate ' + repo.roll_number + '? The AI scores are replaced' + (repo.has_review ? ', and your reviewed scores for it are discarded' : '') + '.', 'Re-evaluate repository')) return;
+        if (again && !await window.confirmAction('The AI marks it again and its current scores are replaced' + (repo.has_review ? ', including the scores you reviewed' : '') + '.', 'Evaluate ' + repo.roll_number + ' again?')) return;
         startEvaluation(repo, again);
         window.toast('Evaluation started for ' + esc(repo.roll_number));
         renderRepositories();
@@ -215,7 +240,7 @@ document.addEventListener('DOMContentLoaded', function() {
         closeMenus();
         var pending = (data && data.repositories || []).filter(FILTERS.todo);
         if (!pending.length) { window.toast('Every repository has been evaluated.'); return; }
-        if (!await window.confirmAction('Evaluate ' + plural(pending.length, 'repository', 'repositories') + ' that have not been evaluated or failed?', 'Evaluate pending')) return;
+        if (!await window.confirmAction('The AI marks each one; this takes a few minutes per repository and you can leave this page.', 'Evaluate ' + plural(pending.length, 'repository', 'repositories') + '?')) return;
         pending.forEach(function(r) { startEvaluation(r, false); });
         window.toast('Started ' + plural(pending.length, 'evaluation'));
         renderRepositories();
@@ -224,7 +249,7 @@ document.addEventListener('DOMContentLoaded', function() {
     async function changeSessionStatus() {
         closeMenus();
         var next = data.session.status === 'Active' ? 'Completed' : 'Active';
-        if (!await window.confirmAction('Mark this session ' + next.toLowerCase() + '?', 'Change session status')) return;
+        if (!await window.confirmAction(next === 'Completed' ? 'It moves to Completed sessions. You can reopen it any time.' : 'It moves back to Active sessions.', next === 'Completed' ? 'Mark this session as completed?' : 'Reopen this session?')) return;
         var r = await fetch('/api/sessions/' + sid, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: next }) });
         if (!r.ok) { window.toast('The status could not be changed. Try again.', 'error'); return; }
         window.toast('Session marked ' + next.toLowerCase());
@@ -233,7 +258,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     async function deleteRepository(id) {
         var repo = find(id);
-        if (!await window.confirmAction('Delete ' + (repo ? repo.roll_number : 'this repository') + ' and all its evaluation data? This cannot be undone.', 'Delete repository')) return;
+        if (!await window.confirmAction('Its marks and reviews are deleted too. This can’t be undone.', 'Delete ' + (repo ? repo.roll_number : 'this repository') + '?')) return;
         var r = await fetch('/api/sessions/' + sid + '/repositories/' + id, { method: 'DELETE' });
         if (!r.ok) { var d = await r.json().catch(function() { return {}; }); window.toast(esc(d.error || 'The repository could not be deleted.'), 'error'); return; }
         selected.delete(id);
@@ -242,7 +267,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function closeMenus(except) {
-        document.querySelectorAll('#sessionPage .context-menu > div.open, #quickActionsMenu.open').forEach(function(m) {
+        document.querySelectorAll('#sessionPage .context-menu > div.open').forEach(function(m) {
             if (m === except) return;
             m.classList.remove('open');
             var b = m.previousElementSibling; if (b) b.setAttribute('aria-expanded', 'false');
@@ -276,11 +301,11 @@ document.addEventListener('DOMContentLoaded', function() {
         el('selectedCount').textContent = selected.size;
         el('bulkBar').hidden = !selected.size;
     });
-    el('quickActionsButton').addEventListener('click', function() { toggleMenu(this); });
-    document.addEventListener('click', function(e) { if (!e.target.closest('.context-menu, .dropdown')) closeMenus(); });
+    el('quickActionsButton').innerHTML = window.dotsIcon;
+    document.addEventListener('click', function(e) { if (!e.target.closest('.context-menu')) closeMenus(); });
     document.addEventListener('keydown', function(e) {
         if (e.key !== 'Escape') return;
-        var open = document.querySelector('#sessionPage .context-menu > div.open, #quickActionsMenu.open');
+        var open = document.querySelector('#sessionPage .context-menu > div.open');
         if (open) { closeMenus(); open.previousElementSibling.focus(); }
     });
     el('evaluatePendingButton').addEventListener('click', evaluatePending);
@@ -290,10 +315,12 @@ document.addEventListener('DOMContentLoaded', function() {
     function renderSetup(s) {
         var box = el('sessionSetup');
         var settings = s.settings || {};
+        el('setupBanner').innerHTML = '';
         if (!(s.setup || []).length) {
-            box.innerHTML = '<div class="grading-banner is-warn setup-missing"><div><strong>Assignment setup missing</strong>' +
-                '<p>The evaluator is guessing whether this is individual or team work and what the AI policy is. Tell it, then re-evaluate.</p></div>' +
-                '<button type="button" class="secondary-btn" data-edit-setup>Set up</button></div>';
+            box.innerHTML = '';
+            el('setupBanner').innerHTML = '<div class="grading-banner is-warn setup-missing"><div><strong>Tell the AI about this assignment</strong>' +
+                '<p>Without the assignment setup, it guesses whether this was individual or team work and whether AI tools were allowed.</p></div>' +
+                '<button type="button" class="secondary-btn" data-edit-setup>Add setup</button></div>';
             return;
         }
         var chips = s.setup.map(function(t) { return '<li>' + esc(t) + '</li>'; });
@@ -309,7 +336,7 @@ document.addEventListener('DOMContentLoaded', function() {
         el('setupDialog').showModal();
     }
     el('editSetupButton').addEventListener('click', openSetup);
-    el('sessionSetup').addEventListener('click', function(e) { if (e.target.closest('[data-edit-setup]')) openSetup(); });
+    document.addEventListener('click', function(e) { if (e.target.closest('[data-edit-setup]')) openSetup(); });
     el('setupDialog').addEventListener('click', function(e) { if (e.target.closest('[data-close-setup]')) el('setupDialog').close(); });
     el('setupForm').addEventListener('submit', async function(e) {
         e.preventDefault();
@@ -325,6 +352,10 @@ document.addEventListener('DOMContentLoaded', function() {
     });
     el('bulkEvaluateButton').addEventListener('click', bulkEvaluate);
     el('clearSelectionButton').addEventListener('click', function() { selected.clear(); renderRepositories(); });
+    el('selectAll').addEventListener('change', function(e) {
+        visible.forEach(function(r) { if (e.target.checked) selected.add(r.id); else selected.delete(r.id); });
+        renderRepositories();
+    });
     el('filterChips').addEventListener('click', function(e) { var b = e.target.closest('[data-filter]'); if (b) setFilter(b.dataset.filter); });
     el('repositorySearch').addEventListener('input', function(e) { query = e.target.value.trim().toLowerCase(); pageNum = 1; renderRepositories(); });
     el('repositorySort').addEventListener('change', function(e) { sort = e.target.value; renderRepositories(); });
@@ -434,7 +465,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (!r.ok) { el('importError').textContent = d.error || 'The repositories could not be added.'; button.disabled = false; button.textContent = 'Try again'; return; }
             var n = (d.repositories || []).length;
             dialog.close();
-            window.toast('Added ' + n + (n === 1 ? ' repository' : ' repositories') + (n < ready.length ? ' (' + (ready.length - n) + ' were already in the session)' : '') + '. Evaluate them from Session actions.');
+            window.toast('Added ' + n + (n === 1 ? ' repository' : ' repositories') + (n < ready.length ? ' (' + (ready.length - n) + ' were already in the session)' : '') + '. Press Evaluate to mark them.');
             load(true);
         } catch (err) {
             el('importError').textContent = 'The repositories could not be added. Check your connection and try again.';

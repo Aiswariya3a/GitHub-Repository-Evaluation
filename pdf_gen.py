@@ -21,29 +21,31 @@ from reportlab.platypus import (CondPageBreak, KeepTogether, PageBreak, Paragrap
 INK, MUTED, RULE, SOFT = colors.HexColor("#1e293b"), colors.HexColor("#64748b"), colors.HexColor("#e2e8f0"), colors.HexColor("#f8fafc")
 ACCENT, GREEN, AMBER, RED = colors.HexColor("#4338ca"), colors.HexColor("#047857"), colors.HexColor("#b45309"), colors.HexColor("#b91c1c")
 AMBER_BG, RED_BG, BLUE_BG = colors.HexColor("#fef3c7"), colors.HexColor("#fee2e2"), colors.HexColor("#eef2ff")
+NAVY, BLUE = colors.HexColor("#173A63"), colors.HexColor("#1F5D8B")
 WIDTH = A4[0] - 2 * 18 * mm
 
 STATUS_COLOR = {
-    "Strong": GREEN, "Reviewed": GREEN, "On track": INK, "Borderline": AMBER, "Awaiting review": AMBER,
-    "In review": ACCENT, "At risk": RED, "Failed": RED, "Scored with another rubric": RED,
+    "Strong": GREEN, "Reviewed": GREEN, "On track": INK, "Borderline": AMBER, "Needs review": AMBER,
+    "Review started": ACCENT, "At risk": RED, "Failed": RED, "Needs re-evaluation": RED, "Evaluating": ACCENT,
 }
 
 
 def _styles():
-    base = dict(fontName="Helvetica", fontSize=9.5, leading=13, textColor=INK)
-    s = {
-        "title": ParagraphStyle("title", **{**base, "fontName": "Helvetica-Bold", "fontSize": 20, "leading": 24}),
-        "h2": ParagraphStyle("h2", **{**base, "fontName": "Helvetica-Bold", "fontSize": 13, "leading": 17, "spaceBefore": 10, "spaceAfter": 6}),
-        "h3": ParagraphStyle("h3", **{**base, "fontName": "Helvetica-Bold", "fontSize": 10.5, "leading": 14, "spaceBefore": 8, "spaceAfter": 4}),
+    base = dict(fontName="Helvetica", fontSize=11, leading=15.5, textColor=INK)
+    return {
+        "title": ParagraphStyle("title", **{**base, "fontName": "Helvetica-Bold", "fontSize": 22, "leading": 27, "textColor": NAVY}),
+        "h2": ParagraphStyle("h2", **{**base, "fontName": "Helvetica-Bold", "fontSize": 15, "leading": 19, "spaceBefore": 14,
+                                       "spaceAfter": 7, "textColor": NAVY}),
+        "h3": ParagraphStyle("h3", **{**base, "fontName": "Helvetica-Bold", "fontSize": 12.5, "leading": 16, "spaceBefore": 10,
+                                       "spaceAfter": 5, "textColor": BLUE}),
         "body": ParagraphStyle("body", **base),
-        "small": ParagraphStyle("small", **{**base, "fontSize": 8.5, "leading": 11.5, "textColor": MUTED}),
-        "cell": ParagraphStyle("cell", **{**base, "fontSize": 8.8, "leading": 11.5}),
-        "cellr": ParagraphStyle("cellr", **{**base, "fontSize": 8.8, "leading": 11.5, "alignment": TA_RIGHT}),
-        "head": ParagraphStyle("head", **{**base, "fontName": "Helvetica-Bold", "fontSize": 8.5, "leading": 11, "textColor": MUTED}),
-        "mark": ParagraphStyle("mark", **{**base, "fontName": "Helvetica-Bold", "fontSize": 26, "leading": 30}),
-        "fig": ParagraphStyle("fig", **{**base, "fontName": "Helvetica-Bold", "fontSize": 15, "leading": 19}),
+        "small": ParagraphStyle("small", **{**base, "fontSize": 9.5, "leading": 13, "textColor": MUTED}),
+        "cell": ParagraphStyle("cell", **{**base, "fontSize": 10.5, "leading": 14.5}),
+        "cellr": ParagraphStyle("cellr", **{**base, "fontSize": 10.5, "leading": 14.5, "alignment": TA_RIGHT}),
+        "head": ParagraphStyle("head", **{**base, "fontName": "Helvetica-Bold", "fontSize": 9.5, "leading": 12.5, "textColor": colors.white}),
+        "mark": ParagraphStyle("mark", **{**base, "fontName": "Helvetica-Bold", "fontSize": 30, "leading": 34, "textColor": NAVY}),
+        "fig": ParagraphStyle("fig", **{**base, "fontName": "Helvetica-Bold", "fontSize": 17, "leading": 21, "textColor": NAVY}),
     }
-    return s
 
 
 def esc(value):
@@ -78,12 +80,12 @@ def _table(rows, widths, header=True, zebra=True):
     t = Table(rows, colWidths=widths, repeatRows=1 if header else 0)
     style = [
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 5), ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-        ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("LEFTPADDING", (0, 0), (-1, -1), 7), ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+        ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
         ("LINEBELOW", (0, 0), (-1, -1), 0.4, RULE),
     ]
     if header:
-        style += [("LINEBELOW", (0, 0), (-1, 0), 0.8, MUTED)]
+        style += [("BACKGROUND", (0, 0), (-1, 0), NAVY), ("LINEBELOW", (0, 0), (-1, 0), 0.8, NAVY)]
     if zebra:
         style += [("ROWBACKGROUNDS", (0, 1 if header else 0), (-1, -1), [colors.white, SOFT])]
     t.setStyle(TableStyle(style))
@@ -127,9 +129,9 @@ def repository_story(repo, data, s):
     if repo["mark"] is not None:
         sub = f'{num(repo["points"])} of {num(repo["max_points"])} rubric points' + (
             "" if repo["rubric_mismatch"] else f' · {esc(repo["band"])}')
-        mark = Table([[Paragraph(f'{num(repo["mark"])}<font size="13" color="#64748b"> / 20</font>', s["mark"]),
+        mark = Table([[Paragraph(f'{num(repo["mark"])}<font size="15" color="#64748b"> / 20</font>', s["mark"]),
                        [Paragraph("Status: " + status_text(repo["label"], repo["provisional"]), s["body"]),
-                        Paragraph(sub, s["small"])]]], colWidths=[48 * mm, WIDTH - 48 * mm])
+                        Paragraph(sub, s["small"])]]], colWidths=[52 * mm, WIDTH - 52 * mm])
         mark.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
                                   ("BOTTOMPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 0)]))
         out.append(mark)
@@ -191,7 +193,7 @@ def repository_story(repo, data, s):
                     elif c["reviewed_at"]:
                         note = '<font color="#047857">Checked in review.</font> ' + note
                 rows.append([Paragraph(esc(c["name"]), s["cell"]), Paragraph(score, s["cell"]), Paragraph(note, s["cell"])])
-            block.append(_table(rows, [WIDTH * 0.27, WIDTH * 0.14, WIDTH * 0.59]))
+            block.append(_table(rows, [WIDTH * 0.26, WIDTH * 0.16, WIDTH * 0.58]))
             # Short categories stay on one page with their heading; long ones may split.
             out.append(KeepTogether(block)) if len(g["rows"]) <= 8 else out.extend(block)
 
@@ -288,7 +290,7 @@ def session_story(data, s):
             Paragraph(str(r["commits"]) if r["commits"] else "-", s["cellr"]),
             Paragraph(esc("; ".join(notes)), s["cell"]),
         ])
-    out += [_table(rows, [WIDTH * 0.17, WIDTH * 0.09, WIDTH * 0.25, WIDTH * 0.1, WIDTH * 0.39]),
+    out += [_table(rows, [WIDTH * 0.19, WIDTH * 0.1, WIDTH * 0.27, WIDTH * 0.14, WIDTH * 0.3]),
             Paragraph("Marks include scores changed in review. A provisional mark can still change.", s["small"])]
 
     for r in data["repositories"]:
@@ -300,7 +302,7 @@ def session_story(data, s):
 def _build(path, story, footer):
     def on_page(canvas, doc):
         canvas.saveState()
-        canvas.setFont("Helvetica", 7.5)
+        canvas.setFont("Helvetica", 9)
         canvas.setFillColor(MUTED)
         canvas.drawString(18 * mm, 10 * mm, footer)
         canvas.drawRightString(A4[0] - 18 * mm, 10 * mm, f"Page {doc.page}")

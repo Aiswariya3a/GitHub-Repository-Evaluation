@@ -174,7 +174,7 @@ class TestDelegation:
 
     def test_get_all_audit_logs_delegates(self, svc, repos):
         svc.get_all_audit_logs("session-1", "score_override")
-        repos["audit_log"].list_all.assert_called_once_with("session-1", "score_override")
+        repos["audit_log"].list_all.assert_called_once_with("session-1", "score_override", 50, 0)
 
     def test_get_distinct_actions_delegates(self, svc, repos):
         repos["audit_log"].distinct_actions.return_value = ["a", "b"]

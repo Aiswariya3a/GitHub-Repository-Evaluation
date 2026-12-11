@@ -102,8 +102,8 @@ class ReviewService:
     def get_audit_trail(self, repository_id, session_id):
         return self.audit_log.list_by_repository(repository_id, session_id)
 
-    def get_all_audit_logs(self, session_id=None, action=None):
-        return self.audit_log.list_all(session_id, action)
+    def get_all_audit_logs(self, session_id=None, action=None, limit=50, offset=0):
+        return self.audit_log.list_all(session_id, action, limit, offset)
 
     def get_distinct_actions(self):
         return self.audit_log.distinct_actions()

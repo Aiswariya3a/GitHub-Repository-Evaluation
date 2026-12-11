@@ -1,15 +1,30 @@
 {% extends "base.html" %}{% block content %}
-<header class="db-head">
+<header class="page-heading">
   <div>
-    <h1 class="db-title">Dashboard</h1>
-    <p class="db-summary" id="dbSummary" aria-live="polite">Loading your sessions…</p>
+    <h1>Home</h1>
+    <p class="hero-copy" id="dbSummary" aria-live="polite">Loading your sessions…</p>
   </div>
-  <div class="db-head-actions">
+  <div class="action-row">
     <span class="db-updated" id="dbUpdated"></span>
     <button class="secondary-btn" id="dbRefresh" type="button">Refresh</button>
-    <a class="primary-btn link-btn" href="{{ url_for('session.sessions_page') }}?new=1">New session</a>
+    <button class="primary-btn" type="button" onclick="openSessionDialog()">New session</button>
   </div>
 </header>
+
+<section class="how-it-works" id="howItWorks" aria-labelledby="howTitle" hidden>
+  <div class="how-head">
+    <h2 id="howTitle">How marking works</h2>
+    <button class="icon-btn" type="button" id="howClose" aria-label="Hide this guide"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+  </div>
+  <ol class="how-steps">
+    <li><strong>Create a session</strong><span>One session per assignment. Pick the rubric (marking scheme) and say whether it’s individual or team work.</span></li>
+    <li><strong>Add the students</strong><span>Paste each student’s GitHub link, or upload an Excel sheet of roll numbers and links.</span></li>
+    <li><strong>Let the AI mark</strong><span>It reads each repository and gives a mark out of 20, criterion by criterion.</span></li>
+    <li><strong>Check what it was unsure about</strong><span>Those marks wait under Reviews. Your score replaces the AI’s.</span></li>
+    <li><strong>Download the marks</strong><span>An Excel marks sheet and PDF reports, from each session.</span></li>
+  </ol>
+  <p class="how-foot"><a href="{{ url_for('session.help_page') }}">Read more in Help</a></p>
+</section>
 
 <div id="dashboardError" class="db-error" role="alert" hidden>
   <p id="dashboardErrorText"></p>
@@ -19,36 +34,28 @@
 <div class="db-grid">
   <section class="dash-card db-review" aria-labelledby="reviewTitle">
     <div class="db-card-head">
-      <h2 id="reviewTitle">Awaiting your review</h2>
-      <span class="count-pill" id="reviewCount" aria-label="Scores awaiting review">–</span>
+      <h2 id="reviewTitle">Marks to review</h2>
+      <span class="count-pill" id="reviewCount" aria-label="Marks waiting for review">–</span>
     </div>
-    <p class="db-note">AI scores the model was least sure about, lowest confidence first. Your decision replaces the AI score.</p>
+    <p class="db-note">The AI wasn’t sure about these, so they wait for you. The least certain come first.</p>
     <ol class="db-list" id="reviewList" aria-busy="true">
       <li class="skeleton-row"></li><li class="skeleton-row"></li><li class="skeleton-row"></li>
     </ol>
     <div class="db-card-foot" id="reviewFoot" hidden>
-      <a class="primary-btn link-btn" id="reviewNext" href="/reviews">Review the next score</a>
-      <a class="db-link" href="/reviews">Open the review queue</a>
+      <a class="primary-btn link-btn" id="reviewNext" href="/reviews">Review the next mark</a>
+      <a class="db-link" href="/reviews">See all reviews</a>
     </div>
   </section>
 
   <section class="dash-card db-progress" aria-labelledby="progressTitle">
-    <h2 id="progressTitle">Evaluation progress</h2>
+    <h2 id="progressTitle">All students</h2>
     <dl class="db-facts" id="progressFacts">
       <div class="skeleton-line"></div><div class="skeleton-line short"></div><div class="skeleton-line"></div>
     </dl>
-    <h3 class="db-subhead" id="bandsTitle">Score bands <span>(out of 20)</span></h3>
+    <h3 class="db-subhead" id="bandsTitle">AI marks by band <span>(out of 20)</span></h3>
     <ul class="db-bands" id="scoreBands" aria-labelledby="bandsTitle"></ul>
-    <p class="db-model" id="modelStatus" aria-live="polite"><span class="db-state-mark is-idle" aria-hidden="true"></span>Checking the evaluation model…</p>
-  </section>
-
-  <section class="dash-card" aria-labelledby="similarityTitle">
-    <div class="db-card-head">
-      <h2 id="similarityTitle">Similar submissions</h2>
-      <span class="count-pill" id="similarityCount">–</span>
-    </div>
-    <p class="db-note" id="similarityNote">Pairs of repositories with high code similarity.</p>
-    <ul class="db-list" id="similarityList"></ul>
+    <p class="db-fact-note" id="importedNote" hidden></p>
+    <p class="db-model" id="modelStatus" aria-live="polite"><span class="db-state-mark is-idle" aria-hidden="true"></span>Checking whether the AI is ready…</p>
   </section>
 
   <section class="dash-card" aria-labelledby="attentionTitle">
@@ -56,18 +63,28 @@
       <h2 id="attentionTitle">Also needs attention</h2>
       <span class="count-pill" id="attentionCount">–</span>
     </div>
-    <p class="db-note">Outside the review queue: failed or running evaluations, and scores where the AI could not assess every criterion.</p>
+    <p class="db-note">Evaluations that failed or are still running, and marks where the AI couldn’t score every criterion.</p>
     <ul class="db-list" id="attentionList"></ul>
+  </section>
+
+  <section class="dash-card" id="similarityCard" aria-labelledby="similarityTitle" hidden>
+    <div class="db-card-head">
+      <h2 id="similarityTitle">Similar submissions</h2>
+      <span class="count-pill" id="similarityCount">–</span>
+    </div>
+    <p class="db-note" id="similarityNote">Pairs of students whose code is very alike. A reason to look, not proof of copying.</p>
+    <ul class="db-list" id="similarityList"></ul>
   </section>
 
   <section class="dash-card db-sessions" aria-labelledby="sessionsTitle">
     <div class="db-card-head">
       <h2 id="sessionsTitle">Sessions</h2>
-      <a class="db-link" href="/sessions">View all sessions</a>
+      <a class="db-link" href="/sessions">All sessions</a>
     </div>
     <div class="db-table-wrap" id="recentSessions"></div>
   </section>
 </div>
 
+{% include "_session_dialog.html" %}
 <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
 {% endblock %}

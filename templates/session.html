@@ -1,39 +1,47 @@
 {% extends "base.html" %}{% block content %}
 <div id="sessionPage" data-session-id="{{ session.id }}">
-<header class="page-heading modern-heading">
-  <div>
+<header class="page-heading session-heading">
+  <div class="session-heading-main">
     <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="{{ url_for('session.sessions_page') }}">Sessions</a><span aria-hidden="true">/</span><span id="crumbName" aria-current="page">{{ session.name }}</span></nav>
     <div class="title-row"><h1 id="sessionName">{{ session.name }}</h1><span id="sessionStatus" class="status-badge status-{{ session.status|lower }}">{{ session.status }}</span></div>
     <p id="sessionDescription" class="hero-copy"></p>
     <p id="sessionRubric" class="session-rubric"></p>
     <div id="sessionSetup" class="session-setup"></div>
-    <p id="sessionDates" class="muted"></p>
   </div>
-  <div class="action-row">
+  <div class="action-row session-actions">
     <button class="secondary-btn" type="button" id="addRepositoryButton">Add repositories</button>
-    <div class="dropdown">
-      <button class="primary-btn" type="button" id="quickActionsButton" aria-haspopup="true" aria-expanded="false" aria-controls="quickActionsMenu">Session actions <span aria-hidden="true">▾</span></button>
-      <div class="dropdown-menu" id="quickActionsMenu">
-        <button type="button" id="evaluatePendingButton">Evaluate pending repositories</button>
-        <a id="sessionReport" href="#">Download session report</a>
-        <button type="button" id="editSetupButton">Assignment setup</button>
-        <button type="button" id="changeStatusButton">Change status</button>
+    <button class="primary-btn" type="button" id="primaryAction" hidden></button>
+    <div class="card-menu">
+      <button class="icon-btn menu-btn" type="button" id="quickActionsButton" data-menu aria-haspopup="menu" aria-expanded="false" aria-controls="quickActionsMenu" aria-label="More session actions"></button>
+      <div class="menu-list" role="menu" id="quickActionsMenu" hidden>
+        <button type="button" role="menuitem" id="evaluatePendingButton">Evaluate repositories not yet marked</button>
+        <a role="menuitem" id="sessionMarks" href="#">Download marks (Excel)</a>
+        <a role="menuitem" id="sessionReport" href="#">Download PDF report</a>
+        <button type="button" role="menuitem" id="editSetupButton">Assignment setup</button>
+        <button type="button" role="menuitem" id="changeStatusButton">Mark session as completed</button>
       </div>
     </div>
   </div>
 </header>
+<div id="setupBanner"></div>
 <div id="sessionError" class="api-error" role="alert" hidden></div>
-<section class="stats-grid session-stats" id="sessionStats" aria-label="Session summary">{% for _ in range(4) %}<article class="metric-card skeleton-card"><div class="skeleton-line"></div><div class="skeleton-block"></div></article>{% endfor %}</section>
-<article class="panel progress-overview"><div><div><strong>Progress</strong><small id="progressSubtext">Loading…</small></div><span id="overallProgressLabel"></span></div><div class="progress-bar large"><span id="overallProgressBar"></span></div><ol id="progressSteps" class="progress-steps"></ol></article>
+<section class="session-summary" id="sessionStats" aria-label="Session summary"><div class="skeleton-line"></div></section>
+<article class="panel progress-overview" aria-labelledby="progressTitle">
+  <div class="progress-head"><div><h2 id="progressTitle">Progress</h2><p id="progressSubtext" class="muted">Loading…</p></div><strong id="overallProgressLabel" class="next-step"></strong></div>
+  <div class="progress-bar large dual" role="img" id="progressBarLabel"><span id="overallProgressBar" class="seg-evaluated"></span><span id="finalProgressBar" class="seg-final"></span></div>
+  <p class="progress-legend"><span class="legend-final">Mark final</span><span class="legend-evaluated">Marked by the AI, not final yet</span></p>
+  <ol id="progressSteps" class="progress-steps"></ol>
+</article>
+<p id="sessionDates" class="muted session-dates"></p>
 <section class="repository-workspace" aria-labelledby="repositoriesTitle">
   <div class="workspace-heading"><h2 id="repositoriesTitle">Repositories <span id="repositoryCount" class="count-pill">0</span></h2></div>
   <div class="repository-toolbar">
-    <div class="search-field"><span aria-hidden="true">⌕</span><input id="repositorySearch" type="search" aria-label="Search by roll number or repository" placeholder="Search roll numbers or repositories…"></div>
+    <label class="check select-all" title="Select every repository on this page"><input type="checkbox" id="selectAll"><span aria-hidden="true"></span><b>Select all</b></label><div class="search-field"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="repositorySearch" type="search" aria-label="Search by roll number or repository" placeholder="Search by roll number…"></div>
     <div id="filterChips" class="filter-chips" role="group" aria-label="Show">
       <button type="button" class="active" aria-pressed="true" data-filter="all">All</button>
       <button type="button" aria-pressed="false" data-filter="review">Needs review</button>
       <button type="button" aria-pressed="false" data-filter="todo">Not evaluated</button>
-      <button type="button" aria-pressed="false" data-filter="running">Running</button>
+      <button type="button" aria-pressed="false" data-filter="running">Evaluating</button>
       <button type="button" aria-pressed="false" data-filter="done">Evaluated</button>
     </div>
     <label class="sort-field"><span>Sort</span><select id="repositorySort" class="compact-select"><option value="roll">Roll number</option><option value="low">Lowest mark first</option><option value="high">Highest mark first</option><option value="recent">Recently updated</option></select></label>
@@ -43,22 +51,22 @@
   <nav class="pagination" aria-label="Pages"><button type="button" id="previousPage">← Previous</button><span id="pageLabel">Page 1</span><button type="button" id="nextPage">Next →</button></nav>
 </section>
 
-<section class="panel" id="plagiarismSection" aria-labelledby="similarityTitle">
-  <div class="panel-header"><h2 id="similarityTitle">Similar submissions</h2></div>
+<section class="panel" id="plagiarismSection" aria-labelledby="similarityTitle" hidden>
+  <div class="panel-header"><div><h2 id="similarityTitle">Similar submissions</h2><p class="panel-sub">Students whose code is very alike. A reason to look, not proof of copying.</p></div></div>
   <div id="plagiarismContent" class="table-wrap"><div class="skeleton-block" style="height:60px"></div></div>
 </section></div>
 <dialog id="setupDialog" class="app-dialog setup-dialog" aria-labelledby="setupDialogTitle"><form id="setupForm" class="input-form">
-  <div class="dialog-heading"><h2 id="setupDialogTitle">Assignment setup</h2><button class="icon-btn" type="button" aria-label="Close" data-close-setup>×</button></div>
+  <div class="dialog-heading"><h2 id="setupDialogTitle">Assignment setup</h2><button class="icon-btn" type="button" aria-label="Close" data-close-setup><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
   <p class="setup-intro">Changes apply to evaluations run from now on. Re-evaluate repositories that were already scored to apply them.</p>
   <div id="editSessionSetup"></div>
   <p id="setupFormError" class="row-error" role="alert"></p>
   <div class="dialog-actions"><button class="secondary-btn" type="button" data-close-setup>Cancel</button><button class="primary-btn" type="submit">Save setup</button></div>
 </form></dialog>
 <dialog id="repositoryDialog" class="app-dialog add-repo-dialog" aria-labelledby="repositoryDialogTitle">
-  <div class="dialog-heading"><h2 id="repositoryDialogTitle">Add repositories</h2><button class="icon-btn" type="button" aria-label="Close" data-close-dialog>×</button></div>
+  <div class="dialog-heading"><h2 id="repositoryDialogTitle">Add repositories</h2><button class="icon-btn" type="button" aria-label="Close" data-close-dialog><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
   <div class="segmented" role="tablist" aria-label="How to add">
     <button type="button" role="tab" id="addModeOne" aria-selected="true" aria-controls="repositoryForm" data-add-mode="one">One repository</button>
-    <button type="button" role="tab" id="addModeBulk" aria-selected="false" aria-controls="bulkImport" tabindex="-1" data-add-mode="bulk">Upload Excel</button>
+    <button type="button" role="tab" id="addModeBulk" aria-selected="false" aria-controls="bulkImport" tabindex="-1" data-add-mode="bulk">Upload an Excel file</button>
   </div>
   <form id="repositoryForm" class="input-form" role="tabpanel" aria-labelledby="addModeOne">
     <label for="repositoryUrl">GitHub repository URL</label><input id="repositoryUrl" type="url" required placeholder="https://github.com/owner/repository">

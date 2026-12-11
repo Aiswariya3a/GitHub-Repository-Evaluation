@@ -27,24 +27,26 @@ document.addEventListener('DOMContentLoaded', () => {
         const container = document.getElementById('ingestionContent');
         if (!container) return;
         if (!ingestion || !ingestion.files || !ingestion.files.length) {
-            container.innerHTML = empty('No ingestion data', 'Ingestion snapshot not available for this repository.');
+            container.innerHTML = empty('No file list', 'The list of files the AI read is shown after an evaluation.');
             return;
         }
+        const summary = document.getElementById('filesSummary');
+        if (summary) summary.textContent = plural(ingestion.files.length, 'file') + ' were read when marking. Generated and library files are skipped.';
 
         const rs = ingestion.repo_stats || {};
         const langBreak = rs.language_breakdown || {};
 
         const langEntries = Object.entries(langBreak)
-            .map(([lang, count]) => `<span class="topic-tag">${esc(lang)}: ${count} files</span>`)
+            .map(([lang, count]) => `<span class="topic-tag">${esc(lang)}: ${plural(count, 'file')}</span>`)
             .join('');
-        const langSummary = langEntries ? `<div class="repo-topics" style="margin-bottom:16px">${langEntries}</div>` : '';
+        const langSummary = langEntries ? `<div class="repo-topics files-langs">${langEntries}</div>` : '';
 
         const fileRows = (ingestion.files || []).map(f => {
             const loc = f.loc || f.code_loc || 0;
             return `<div class="file-row">
                 <span class="file-lang">${esc(f.language || 'unknown')}</span>
                 <span class="file-path">${esc(f.path)}</span>
-                <span class="file-loc">${loc} lines</span>
+                <span class="file-loc">${plural(loc, 'line')}</span>
             </div>`;
         }).join('');
 
@@ -99,17 +101,17 @@ document.addEventListener('DOMContentLoaded', () => {
         };
     }
     function band(mark) { return mark == null ? 'No AI score' : mark >= 16 ? 'Strong' : mark >= 12 ? 'On track' : mark >= 8 ? 'Borderline' : 'At risk'; }
-    function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
+    const plural = window.plural;
 
     // One status for the repository, the same rule as its card on the session page.
     function repositoryStatusLabel() {
         const r = repository, m = markInfo();
-        if (r.status === 'Evaluating') return 'Running';
+        if (r.status === 'Evaluating') return 'Evaluating';
         if (r.status === 'Failed') return 'Failed';
         if (r.status === 'Pending') return 'Not evaluated';
-        if (m.mismatch) return 'Scored with another rubric';
-        if (m.reviewStatus === 'in_review') return 'In review';
-        if (m.reviewStatus === 'pending') return 'Awaiting review';
+        if (m.mismatch) return 'Needs re-evaluation';
+        if (m.reviewStatus === 'in_review') return 'Review started';
+        if (m.reviewStatus === 'pending') return 'Needs review';
         if (m.reviewStatus === 'reviewed') return 'Reviewed';
         return band(m.mark);
     }
@@ -117,7 +119,8 @@ document.addEventListener('DOMContentLoaded', () => {
     function confidenceText(cr) {
         if (cr.overridden) return 'Reviewed';
         if (cr.not_evaluated) return 'Not scored';
-        return Math.round(Number(cr.confidence || 0) * 100) + '% sure';
+        const c = Number(cr.confidence || 0);
+        return c >= 0.7 ? 'AI confident' : c >= 0.5 ? 'AI fairly sure' : 'AI unsure';
     }
     function confidenceClass(cr) {
         if (cr.overridden) return 'high';
@@ -143,8 +146,8 @@ document.addEventListener('DOMContentLoaded', () => {
             <span class="eval-criterion-name">${esc(criterionLabel(cr))}</span>
             <span class="eval-criterion-score">${score} <span class="max">/ ${Number(cr.max_score || 0).toFixed(0)}</span></span>
             <span class="eval-criterion-conf ${confidenceClass(cr)}">${confidenceText(cr)}</span>
-            ${evItems.length ? `<button type="button" class="eval-evidence-toggle" aria-expanded="false" aria-controls="${evId}">${plural(evItems.length, 'evidence item')}</button>` : ''}
-            ${notScored ? '<p class="eval-criterion-remark">The AI could not score this criterion. It counts as 0 until you mark it in Review.</p>'
+            ${evItems.length ? `<button type="button" class="eval-evidence-toggle" aria-expanded="false" aria-controls="${evId}">${'Show what the AI looked at (' + evItems.length + ')'}</button>` : ''}
+            ${notScored ? '<p class="eval-criterion-remark">The AI couldn’t score this. It counts as 0 until you score it in Review.</p>'
                         : cr.remarks ? `<p class="eval-criterion-remark">${esc(cr.remarks)}</p>` : ''}
             ${evItems.length ? evidenceHtml(evItems, evId) : ''}
         </div>`;
@@ -160,23 +163,28 @@ document.addEventListener('DOMContentLoaded', () => {
         const notScored = (ev.criterion_results || []).filter(isNotScored);
         const rubric = repository.rubric;
         const reviewText = m.reviewStatus === 'reviewed' ? 'Reviewed: your scores replace the AI’s'
-            : m.reviewStatus === 'in_review' ? 'In review'
-            : m.reviewStatus === 'pending' ? 'Awaiting your review' : 'Not sent for review';
-        const canReview = !m.mismatch && m.reviewStatus && m.reviewStatus !== 'reviewed';
+            : m.reviewStatus === 'in_review' ? 'Review started, not finished'
+            : m.reviewStatus === 'pending' ? 'Needs your review' : 'Not needed';
+        const provisional = !m.mismatch && (notScored.length > 0 || m.reviewStatus === 'pending' || m.reviewStatus === 'in_review');
+        const canReview = !m.mismatch && ((m.reviewStatus && m.reviewStatus !== 'reviewed') || notScored.length > 0) && flagged.length > 0;
+        const formula = m.points != null && m.maxPoints
+            ? `${Number(m.points).toFixed(1)} of ${Number(m.maxPoints).toFixed(0)} rubric points, scaled to 20`
+            : '';
         host.innerHTML = `<section id="gradeSummary" class="grade-summary" aria-label="Mark">
             <div class="grade-mark">
-                <span class="grade-mark-label">AI mark${notScored.length ? ' <span class="grade-chip is-warn">Provisional</span>' : ''}</span>
+                <span class="grade-mark-label">${m.reviewStatus === 'reviewed' ? 'Mark' : 'AI mark'}${provisional ? ' <span class="grade-chip is-warn" title="It may still change">Provisional</span>' : ''}</span>
                 <span class="grade-mark-value">${m.mark == null ? '—' : m.mark.toFixed(1)}<small>/20</small></span>
-                <span class="grade-mark-sub">${m.points != null && m.maxPoints ? Number(m.points).toFixed(1) + ' of ' + Number(m.maxPoints).toFixed(0) + ' rubric points · ' : ''}${esc(m.mismatch ? 'Scored with another rubric' : band(m.mark))}</span>
+                <span class="grade-mark-sub">${m.mismatch ? 'Can’t be used: scored with another rubric' : esc(band(m.mark)) + (formula ? ` · <span title="${Number(m.points).toFixed(1)} ÷ ${Number(m.maxPoints).toFixed(0)} × 20 = ${m.mark == null ? '' : m.mark.toFixed(1)}">${formula}</span>` : '')}</span>
             </div>
             <dl class="grade-facts">
                 <div><dt>Review</dt><dd>${reviewText}</dd></div>
-                <div><dt>Flagged criteria</dt><dd>${flagged.length ? plural(flagged.length, 'criterion', 'criteria') + ': ' + flagged.slice(0, 3).map(c => esc(criterionLabel(c))).join(', ') + (flagged.length > 3 ? '…' : '') : 'None'}</dd></div>
+                <div><dt>To check</dt><dd>${flagged.length ? plural(flagged.length, 'criterion', 'criteria') + ': ' + flagged.slice(0, 3).map(c => esc(criterionLabel(c))).join(', ') + (flagged.length > 3 ? '…' : '') : 'Nothing'}</dd></div>
                 <div><dt>Rubric</dt><dd>${rubric ? `<a href="/rubrics/${rubric.version_id}">${esc(rubric.name)} · v${esc(rubric.version)}</a>` : '—'}</dd></div>
                 <div><dt>Evaluated</dt><dd>${repository.evaluated_at ? window.date(repository.evaluated_at) : '—'}</dd></div>
             </dl>
-            ${canReview ? '<div class="grade-actions"><button type="button" class="primary-btn" data-tab="review">Review scores</button></div>' : ''}
-            <p class="grade-help">Criteria the AI was less than 50% sure about, or could not score, are flagged and the repository goes to your review queue. Scores you review replace the AI’s in the mark.</p>
+            ${canReview ? `<div class="grade-actions"><button type="button" class="primary-btn" data-tab="review">Check ${plural(flagged.length, 'flagged criterion', 'flagged criteria')}</button></div>`
+              : !m.mismatch && (m.reviewStatus === 'pending' || m.reviewStatus === 'in_review') ? `<div class="grade-actions"><button type="button" class="primary-btn" data-tab="review">Finish the review</button></div>` : ''}
+            <p class="grade-help">The AI flags a criterion when it’s less than 50% sure, or couldn’t score it. Scores you set in Review replace the AI’s. <a href="/help#marksTitle">How marks are worked out</a></p>
         </section>`;
     }
 
@@ -205,18 +213,17 @@ document.addEventListener('DOMContentLoaded', () => {
             action = '<button type="button" class="secondary-btn" data-run="evaluate">Evaluate again</button>';
         } else if (m.mismatch) {
             tone = 'is-risk'; title = 'Scored with another rubric';
-            text = 'This result is recorded against ' + esc((r.rubric && r.rubric.name) || 'a different rubric') + ', but its scores use different criteria. Its scores can’t be reviewed until it is evaluated again against ' + esc(sessionRubric) + '.';
-            action = '<button type="button" class="secondary-btn" data-run="reevaluate">Re-evaluate</button>';
+            text = 'These scores use criteria from a different rubric than ' + esc(sessionRubric) + ', so the mark can’t be used or reviewed. Evaluate it again to mark it with the session’s rubric.';
+            action = '<button type="button" class="secondary-btn" data-run="reevaluate">Evaluate again</button>';
         } else if (r.status === 'Completed' && !ev) {
-            tone = 'is-info'; title = 'Imported record: no AI score';
-            text = 'This repository was imported without an AI evaluation, so there is no mark or review here. Evaluate it to score it against ' + esc(sessionRubric) + '.';
+            tone = 'is-info'; title = 'Imported without an AI mark';
+            text = 'This repository came from an older report, so there is no mark to review. Evaluate it to mark it with ' + esc(sessionRubric) + '.';
             action = '<button type="button" class="secondary-btn" data-run="evaluate">Evaluate now</button>';
         } else if (ev) {
             const notScored = (ev.criterion_results || []).filter(isNotScored);
             if (notScored.length) {
                 tone = 'is-warn'; title = plural(notScored.length, 'criterion', 'criteria') + ' not scored';
-                text = 'The AI could not score ' + notScored.map(c => esc(criterionLabel(c))).join(', ') + '. ' + (notScored.length === 1 ? 'It counts' : 'They count') + ' as 0, so the mark is provisional until you mark ' + (notScored.length === 1 ? 'it' : 'them') + ' in Review.';
-                action = '<button type="button" class="secondary-btn" data-tab="review">Mark in Review</button>';
+                text = 'The AI couldn’t score ' + notScored.map(c => esc(criterionLabel(c))).join(', ') + '. ' + (notScored.length === 1 ? 'It counts' : 'They count') + ' as 0, so the mark may go up once you score ' + (notScored.length === 1 ? 'it' : 'them') + '.';
             }
         }
         host.innerHTML = (title ? `<div class="grading-banner ${tone}" role="status"><div><strong>${title}</strong><p>${text}</p></div>${action}</div>` : '') +
@@ -264,18 +271,18 @@ document.addEventListener('DOMContentLoaded', () => {
     // What this tab measures against: individual or team work, and whether PRs were expected.
     function expectationNote(mode, setup, people, prsExpected) {
         if (!mode) {
-            return '<p class="card-note is-warn collab-expect">This session has no assignment setup, so individual or team work is guessed from the number of contributors. Set it up from the session’s actions.</p>';
+            return '<p class="card-note is-warn collab-expect">This session has no assignment setup, so individual or team work is guessed from how many people committed. Add the setup on the session page.</p>';
         }
         const parts = [];
         if (mode === 'individual') {
-            parts.push('Individual assignment: one contributor is expected, so team-balance signals are not shown.');
+            parts.push('Individual assignment: one person is expected, so team measures aren’t shown.');
             if (people > 1) parts.push('<strong>' + people + ' people committed</strong>; check whose work this is.');
         } else {
             const size = setup.team_size;
             parts.push('Team assignment' + (size ? ' of ' + size + ' students' : '') + ': every member is expected to commit.');
             if (size && people < size) parts.push('<strong>Only ' + people + ' of ' + size + ' committed.</strong>');
         }
-        if (!prsExpected) parts.push('Pull requests were not required, so code review isn’t shown.');
+        if (!prsExpected) parts.push('Pull requests weren’t required, so code reviews aren’t shown.');
         const warn = (mode === 'individual' && people > 1) || (mode === 'team' && setup.team_size && people < setup.team_size);
         return '<p class="card-note collab-expect' + (warn ? ' is-warn' : '') + '">' + parts.join(' ') + '</p>';
     }
@@ -309,16 +316,18 @@ document.addEventListener('DOMContentLoaded', () => {
         const prsExpected = mode ? !!setup.git_workflow : true;
 
         if (!totalCommits && !totalContributors && !prs.length && !issues.length) {
-            container.innerHTML = empty('No collaboration data', 'GitHub metadata unavailable. Ensure GITHUB_TOKEN is configured and the repository is accessible.');
+            container.innerHTML = empty('No commit history', 'GitHub didn’t return this repository’s history. It may be private, or GitHub’s limit for anonymous requests was reached; an admin can add a GitHub token.');
             return;
         }
+        // Team panels only make sense for team work (or, with no setup, when several people committed).
+        const team = mode === 'team' || (!mode && totalContributors > 1);
 
         // ---- Build all sections ----
         let html = '';
 
         // 1. KPI row — compact stat pills with secondary metrics
         const latestCommitDate = commits.length
-            ? new Date(Math.max(...commits.filter(c => c.date).map(c => new Date(c.date)))).toLocaleDateString()
+            ? window.dateShort(Math.max(...commits.filter(c => c.date).map(c => new Date(c.date))))
             : '\u2014';
         const mergedPRs = prs.filter(p => (p.state || '').toLowerCase() === 'merged' || p.merged).length;
         const openPRs = prs.filter(p => (p.state || '').toLowerCase() === 'open').length;
@@ -326,32 +335,27 @@ document.addEventListener('DOMContentLoaded', () => {
         const openIssues = issues.filter(i => (i.state || '').toLowerCase() === 'open').length;
         const activeContributors = contributors.filter(c => (c.contributions || 0) > 0).length;
 
+        const prCount = prs.length || gm.pull_requests_count || 0, issueCount = issues.length || gm.issues_count || 0;
         html += '<div class="stat-pills">' +
-            '<div class="stat-pill violet"><span class="stat-pill-value">' + totalCommits + '</span><span class="stat-pill-label">Total commits</span><span class="stat-pill-sub">Latest: ' + latestCommitDate + '</span></div>' +
-            '<div class="stat-pill blue"><span class="stat-pill-value">' + (prs.length || gm.pull_requests_count || 0) + '</span><span class="stat-pill-label">Pull requests</span><span class="stat-pill-sub">' + openPRs + ' open \u00B7 ' + mergedPRs + ' merged</span></div>' +
-            '<div class="stat-pill green"><span class="stat-pill-value">' + (issues.length || gm.issues_count || 0) + '</span><span class="stat-pill-label">Issues</span><span class="stat-pill-sub">' + openIssues + ' open \u00B7 ' + closedIssues + ' closed</span></div>' +
-            '<div class="stat-pill amber"><span class="stat-pill-value">' + totalContributors + '</span><span class="stat-pill-label">Contributors</span><span class="stat-pill-sub">' + activeContributors + ' active</span></div>' +
+            '<div class="stat-pill violet"><span class="stat-pill-value">' + totalCommits + '</span><span class="stat-pill-label">Commits</span><span class="stat-pill-sub">Latest: ' + latestCommitDate + '</span></div>' +
+            '<div class="stat-pill amber"><span class="stat-pill-value">' + totalContributors + '</span><span class="stat-pill-label">' + (totalContributors === 1 ? 'Person' : 'People') + ' who committed</span><span class="stat-pill-sub">' + activeContributors + ' active</span></div>' +
+            (team || prCount ? '<div class="stat-pill blue"><span class="stat-pill-value">' + prCount + '</span><span class="stat-pill-label">Pull requests</span><span class="stat-pill-sub">' + openPRs + ' open · ' + mergedPRs + ' merged</span></div>' : '') +
+            (team || issueCount ? '<div class="stat-pill green"><span class="stat-pill-value">' + issueCount + '</span><span class="stat-pill-label">Issues</span><span class="stat-pill-sub">' + openIssues + ' open · ' + closedIssues + ' closed</span></div>' : '') +
         '</div>';
 
         html += expectationNote(mode, setup, totalContributors, prsExpected);
 
-        // 2. Contribution Balance / Equity Waterfall (team work only)
-        if (!individual) html += buildEquityWaterfall(contributors, totalCommits, isSolo && !mode);
-
-        // 3. Contributor Cards
-        html += buildContributorCards(contributors, commits, prs, totalCommits, isSolo);
-
-        // 4. Collaboration Timeline
-        html += buildTimeline(commits, contributors, isSolo);
-
-        // 5. Collaboration Network (multi-contributor only)
-        if (!isSolo) html += buildNetwork(contributors, commits);
-
-        // 6. Code Review Participation (only when pull requests were expected)
-        if (prsExpected) html += buildReviewSection(prs, contributors, isSolo);
-
-        // 7. Teamwork signals (team work only)
-        if (!individual) html += buildHealthScore(contributors, commits, prs, collabTable, isSolo);
+        if (team) {
+            html += buildEquityWaterfall(contributors, totalCommits, false);
+            html += buildContributorCards(contributors, commits, prs, totalCommits, false);
+            html += buildTimeline(commits, contributors, false);
+            html += buildNetwork(contributors, commits);
+            if (prsExpected) html += buildReviewSection(prs, contributors, false);
+            html += buildHealthScore(contributors, commits, prs, collabTable, false);
+        } else {
+            // Solo work: when the work happened is what matters; team metrics would only mislead.
+            html += buildTimeline(commits, contributors, true);
+        }
 
         // 8. AI Collaboration Summary
         const collabAgent = ev.collaboration || {};
@@ -363,6 +367,12 @@ document.addEventListener('DOMContentLoaded', () => {
         container.innerHTML = html;
     }
 
+    // Big open-source histories can have dozens of committers: show the main ones and count the rest.
+    const TOP = 10;
+    function moreNote(total, shown, what) {
+        return total > shown ? '<p class="collab-note">…and ' + (total - shown) + ' more ' + what + ' with smaller shares.</p>' : '';
+    }
+
     // ------------------------------------------------------------------
     //   Section: Equity Waterfall (Contribution Balance)
     // ------------------------------------------------------------------
@@ -372,15 +382,15 @@ document.addEventListener('DOMContentLoaded', () => {
         const bars = contributors.map(c => {
             const val = c.contributions || 0;
             const pct = totalContribs > 0 ? (val / totalContribs * 100) : 0;
-            const flag = pct > 0 && pct < 10 ? '<span class="freeride-flag" title="Contributor made less than 10% of total work">&#9888; under 10%</span>' : '';
+            const flag = pct > 0 && pct < 10 ? '<span class="freeride-flag">under 10% of the work</span>' : '';
             return { name: c.login || c.author || c.name || 'Unknown', pct, val, flag };
         }).sort((a, b) => b.pct - a.pct);
 
         const gini = computeGini(bars.map(b => b.val));
         const giniLabel = gini > 0.4 ? 'high' : gini > 0.25 ? 'moderate' : 'low';
-        const giniBadge = `<span class="gini-badge gini-${giniLabel}" title="Gini coefficient: 0 means everyone did equal work, 1 means one person did all of it.">Imbalance ${gini.toFixed(2)} <span class="sr-only">(Gini: 0 is equal work, 1 is one person)</span></span>`;
+        const giniBadge = `<span class="gini-badge gini-${giniLabel}">${gini > 0.4 ? 'Very uneven' : gini > 0.25 ? 'Somewhat uneven' : 'Evenly shared'}</span>`;
 
-        const barHtml = bars.map(b => `
+        const barHtml = bars.slice(0, TOP).map(b => `
             <div class="equity-row">
                 <span class="equity-name">${esc(b.name)}${b.flag}</span>
                 <div class="equity-bar-track">
@@ -390,13 +400,13 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>
         `).join('');
 
-        const soloNote = isSolo ? '<p class="collab-note">Solo project \u2014 single contributor, full ownership.</p>' : '';
-        const warning = gini > 0.4 ? '<p class="card-note is-warn">The work is unevenly shared (imbalance above 0.4): check that each member contributed.</p>' : '';
+        const soloNote = '';
+        const warning = gini > 0.4 ? '<p class="card-note is-warn">One or two people did most of the work. Check that each member contributed.</p>' : '';
 
         return '<article class="panel"><div class="panel-header"><h2>Share of the work</h2>' + giniBadge + '</div>' +
-            '<p class="collab-note">Each contributor’s share of commits. 0 imbalance means everyone did equal work; 1 means one person did all of it.</p>' +
+            '<p class="collab-note">Each person’s share of the commits.</p>' +
             soloNote + warning +
-            '<div class="equity-chart">' + barHtml + '</div></article>';
+            '<div class="equity-chart">' + barHtml + '</div>' + moreNote(bars.length, TOP, 'people') + '</article>';
     }
 
     function computeGini(values) {
@@ -416,7 +426,8 @@ document.addEventListener('DOMContentLoaded', () => {
     function buildContributorCards(contributors, commits, prs, totalCommits, isSolo) {
         if (!contributors.length && !commits.length) return '';
 
-        const cards = contributors.length ? contributors.map(c => {
+        const ranked = contributors.slice().sort((a, b) => (b.contributions || 0) - (a.contributions || 0));
+        const cards = ranked.length ? ranked.slice(0, 8).map(c => {
             const name = c.login || c.author || c.name || 'Unknown';
             const contribs = c.contributions || 0;
             const pct = totalCommits > 0 ? (contribs / totalCommits * 100) : 0;
@@ -432,7 +443,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const density = uniqueDays > 0
                 ? `<span class="contrib-density">Active ${uniqueDays} day${uniqueDays > 1 ? 's' : ''}</span>`
                 : '';
-            const lastActive = recentDate ? `<span class="contrib-last">Last: ${recentDate.toLocaleDateString()}</span>` : '';
+            const lastActive = recentDate ? `<span class="contrib-last">Last: ${window.dateShort(recentDate)}</span>` : '';
 
             const spark = buildSparkline(commitDates);
 
@@ -447,9 +458,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 </div>
                 ${spark}
                 <div class="contrib-stats">
-                    <div><span>Commits</span><strong>${byAuthor.length || contribs}</strong></div>
-                    <div><span>PRs authored</span><strong>${authored}</strong></div>
-                    <div><span>PRs reviewed</span><strong>${reviewed}</strong></div>
+                    <div><span>Commits</span><strong>${contribs || byAuthor.length}</strong></div>
+                    <div><span>Pull requests</span><strong>${authored}</strong></div>
+                    <div><span>Reviews given</span><strong>${reviewed}</strong></div>
                 </div>
             </article>`;
         }).join('') : '';
@@ -460,7 +471,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         return '<article class="panel contrib-card-grid-wrapper"><div class="panel-header"><h2>Contributor profiles</h2></div>' +
             soloMsg +
-            '<div class="contrib-card-grid">' + (cards || '<div class="polished-empty compact"><strong>No contributor data</strong><p>Contributor information not available for this repository.</p></div>') + '</div></article>';
+            '<div class="contrib-card-grid">' + (cards || '<div class="polished-empty compact"><strong>No contributor data</strong><p>GitHub didn’t list who committed.</p></div>') + '</div>' + moreNote(ranked.length, 8, 'people') + '</article>';
     }
 
     function buildSparkline(dates) {
@@ -503,7 +514,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (key && !authorColorMap[key]) authorColorMap[key] = authorColors[colorIdx++ % authorColors.length];
         });
 
-        const authorBands = contributors.map(c => {
+        const authorBands = contributors.slice().sort((a, b) => (b.contributions || 0) - (a.contributions || 0)).slice(0, TOP).map(c => {
             const key = (c.login || c.author || c.name || '').toLowerCase();
             const color = authorColorMap[key] || '#6366f1';
             const authorDates = commits.filter(cm => (cm.author || '').toLowerCase() === key).map(cm => new Date(cm.date).toDateString());
@@ -538,12 +549,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const lastMinute = detectLastMinute(commits);
         const lastMinuteWarning = lastMinute
-            ? `<div class="warning-strip">! ${lastMinute.pct}% of commits in final ${lastMinute.days} day${lastMinute.days > 1 ? 's' : ''} before deadline</div>`
+            ? `<div class="warning-strip">${lastMinute.pct}% of the commits came in the last ${plural(lastMinute.days, 'day')} of work</div>`
             : '';
 
-        return '<article class="panel"><div class="panel-header"><h2>Collaboration timeline</h2><span class="badge-muted">' + totalDays + ' active days</span></div>' +
+        return '<article class="panel"><div class="panel-header"><h2>' + (isSolo ? 'When the work happened' : 'Who worked when') + '</h2><span class="badge-muted">' + plural(totalDays, 'active day') + '</span></div>' +
             lastMinuteWarning +
-            '<div class="timeline-gantt">' + ganttHtml + '</div>' +
+            '<div class="timeline-gantt">' + ganttHtml + '</div>' + moreNote(contributors.length, TOP, 'people') +
             hasActivity +
             '<div class="timeline-heatmap"><span class="heat-label">Activity</span><div class="heat-track">' + heatmap + '</div></div></article>';
     }
@@ -624,13 +635,13 @@ document.addEventListener('DOMContentLoaded', () => {
         const centerNode = `<div class="network-node network-center" style="left:${150 - centerSize / 2}px;top:${100 - centerSize / 2}px;width:${centerSize}px;height:${centerSize}px;font-size:${Math.max(10, centerSize * 0.32)}px" title="${esc(center.name)} (${center.weight} commits)">${esc(center.name[0] || '?').toUpperCase()}</div>`;
 
         const isolatedMsg = isolated.length > 1
-            ? `<div class="warning-strip">! ${isolated.length - 1} contributor${isolated.length > 2 ? 's' : ''} isolated \u2014 connected only through ${esc(center.name)}</div>`
+            ? `<div class="warning-strip">${plural(isolated.length - 1, 'person', 'people')} never changed the same files as anyone else</div>`
             : '';
 
-        return '<article class="panel"><div class="panel-header"><h2>Collaboration network</h2></div>' +
+        return '<article class="panel"><div class="panel-header"><h2>Who worked on the same files</h2></div>' +
             isolatedMsg +
             '<div class="network-canvas" style="height:220px;position:relative">' + centerNode + orbitHtml + '</div>' +
-            '<div class="network-legend"><span class="legend-dot" style="background:#6366f1"></span> Contributors <span class="legend-sep">|</span> Larger node = more commits</div></article>';
+            '<div class="network-legend"><span class="legend-dot" style="background:#6366f1"></span> Each circle is a person; bigger means more commits</div></article>';
     }
 
     // ------------------------------------------------------------------
@@ -639,8 +650,8 @@ document.addEventListener('DOMContentLoaded', () => {
     function buildReviewSection(prs, contributors, isSolo) {
         if (!prs.length) {
             return isSolo
-                ? '<article class="panel"><div class="panel-header"><h2>Code review participation</h2></div><p class="collab-note">No pull request data \u2014 solo project or direct-push workflow used.</p></article>'
-                : '<article class="panel"><div class="panel-header"><h2>Code review participation</h2></div><p class="collab-note">No pull requests found \u2014 team may use direct-push workflow.</p></article>';
+                ? '<article class="panel"><div class="panel-header"><h2>Reviewing each other’s code</h2></div><p class="collab-note">No pull requests: changes went straight into the project.</p></article>'
+                : '<article class="panel"><div class="panel-header"><h2>Reviewing each other’s code</h2></div><p class="collab-note">No pull requests: the team put changes straight into the project, so nobody reviewed each other’s code.</p></article>';
         }
 
         const reviewerCounts = {};
@@ -663,7 +674,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const allNames = new Set([...Object.keys(authorCounts), ...Object.keys(reviewerCounts), ...contributors.map(c => (c.login || c.author || c.name || '').toLowerCase()).filter(Boolean)]);
         const reviewRate = prs.length > 0 ? Math.round(totalReviewed / prs.length * 100) : 0;
 
-        const tableRows = Array.from(allNames).filter(Boolean).map(name => {
+        const people = Array.from(allNames).filter(Boolean)
+            .sort((a, b) => ((authorCounts[b] || 0) + (reviewerCounts[b] || 0)) - ((authorCounts[a] || 0) + (reviewerCounts[a] || 0)));
+        const tableRows = people.slice(0, TOP).map(name => {
             const authored = authorCounts[name] || 0;
             const reviewed = reviewerCounts[name] || 0;
             const comments = reviewComments[name] || 0;
@@ -673,17 +686,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 <span class="review-author">${esc(name.charAt(0).toUpperCase() + name.slice(1))}</span>
                 <span>${authored}</span>
                 <span>${reviewed}</span>
-                <span class="${shallow ? 'review-shallow' : ''}">${commentsPerReview}${shallow ? ' &#9888;' : ''}</span>
+                <span class="${shallow ? 'review-shallow' : ''}"${shallow ? ' title="Fewer than one comment per review"' : ''}>${commentsPerReview}</span>
             </div>`;
         }).join('');
 
         const reviewWarning = reviewRate < 60
-            ? `<div class="warning-strip">! Review rate ${reviewRate}% \u2014 ${prs.length - totalReviewed} PRs merged without review</div>`
+            ? `<div class="warning-strip">${plural(prs.length - totalReviewed, 'pull request')} merged without anyone reviewing ${prs.length - totalReviewed === 1 ? 'it' : 'them'}</div>`
             : '';
 
-        return '<article class="panel"><div class="panel-header"><h2>Code review participation</h2><span class="badge-muted">' + reviewRate + '% review rate</span></div>' +
+        return '<article class="panel"><div class="panel-header"><h2>Reviewing each other’s code</h2><span class="badge-muted">' + reviewRate + '% reviewed</span></div>' +
             reviewWarning +
-            '<div class="review-grid"><div class="review-header"><span>Contributor</span><span>Authored</span><span>Reviewed</span><span>Comments/PR</span></div>' + tableRows + '</div></article>';
+            '<div class="review-grid"><div class="review-header"><span>Person</span><span>Opened</span><span>Reviewed</span><span>Comments per review</span></div>' + tableRows + '</div>' + moreNote(people.length, TOP, 'people') + '</article>';
     }
 
     // ------------------------------------------------------------------
@@ -702,11 +715,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const consistencyScore = computeConsistencyScore(commits);
 
         const factors = [
-            { label: 'Balance', score: balanceScore, desc: balanceScore > 70 ? 'Good' : balanceScore > 40 ? 'Needs review' : 'Uneven' },
-            { label: 'Reviews', score: reviewScore, desc: reviewScore > 70 ? 'Good' : reviewScore > 40 ? 'Needs' : 'Low' },
-            { label: 'Overlap', score: overlapScore, desc: overlapScore > 70 ? 'Great' : overlapScore > 40 ? 'Moderate' : 'Siloed' },
-            { label: 'Consistency', score: consistencyScore, desc: consistencyScore > 70 ? 'Steady' : consistencyScore > 40 ? 'Bursty' : 'Last-minute' },
-            { label: 'Bus factor', score: busFactorScore, desc: busFactorScore > 70 ? 'Distributed' : busFactorScore > 40 ? 'Concentrated' : 'Single-owner' },
+            { label: 'Work shared evenly', score: balanceScore, desc: balanceScore > 70 ? 'Yes' : balanceScore > 40 ? 'Partly' : 'No' },
+            { label: 'Code reviewed', score: reviewScore, desc: reviewScore > 70 ? 'Usually' : reviewScore > 40 ? 'Sometimes' : 'Rarely' },
+            { label: 'Worked together', score: overlapScore, desc: overlapScore > 70 ? 'Often' : overlapScore > 40 ? 'Sometimes' : 'Separately' },
+            { label: 'Steady work', score: consistencyScore, desc: consistencyScore > 70 ? 'Steady' : consistencyScore > 40 ? 'In bursts' : 'Last minute' },
+            { label: 'Not reliant on one person', score: busFactorScore, desc: busFactorScore > 70 ? 'Yes' : busFactorScore > 40 ? 'Partly' : 'No' },
         ];
 
         const total = factors.reduce((s, f) => s + f.score, 0);
@@ -725,7 +738,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const badgeClass = health >= 70 ? 'health-badge-good' : health >= 45 ? 'health-badge-warning' : 'health-badge-danger';
         return '<article class="panel"><div class="panel-header"><h2>Teamwork signals</h2><span class="health-total-badge ' + badgeClass + '">' + health + '/100</span></div>' +
-            '<p class="collab-note">An average of five signals from the Git history, each out of 100. It is not part of the rubric mark.</p>' +
+            '<p class="collab-note">Five signals read from the commit history, each out of 100, and their average. Not part of the mark.</p>' +
             '<div class="health-factors">' + barHtml + '</div></article>';
     }
 
@@ -786,13 +799,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const concerns = scored.filter(cr => ratio(cr) < 0.5).sort((a, b) => ratio(a) - ratio(b));
         const notScored = criteria.filter(isNotScored);
         const summary = (er && (er.summary || er.overall_remarks)) || '';
+        const summaryFailed = /failed after retries|generation failed|could not generate/i.test(summary);
         let html = '';
-        if (summary) html += `<article class="ai-section"><div class="ai-section-header"><h2>AI summary</h2></div><p class="ai-summary-text">${esc(summary)}</p></article>`;
+        if (summaryFailed) html += `<article class="ai-section"><div class="ai-section-header"><h2>AI summary</h2></div><p class="ai-summary-text muted">The AI couldn’t write a summary for this repository. The scores are still complete; evaluate it again if you want a summary.</p></article>`;
+        else if (summary) html += `<article class="ai-section"><div class="ai-section-header"><h2>AI summary</h2></div><p class="ai-summary-text">${esc(summary)}</p></article>`;
         if (notScored.length) {
             html += `<article class="ai-section"><div class="ai-section-header"><h2>Not scored by the AI</h2></div>
-                <p class="ai-summary-text">These count as 0 until you mark them. They are not a judgement of the student’s work.</p>
-                <ul class="not-scored-list">${notScored.map(cr => `<li><strong>${esc(criterionLabel(cr))}</strong><span>${esc(categoryLabel(cr.category_code))} · out of ${Number(cr.max_score || 0).toFixed(0)}</span></li>`).join('')}</ul>
-                <button type="button" class="secondary-btn" data-tab="review">Mark in Review</button></article>`;
+                <p class="ai-summary-text">These count as 0 until you score them in Review. They are not a judgement of the student’s work.</p>
+                <ul class="not-scored-list">${notScored.map(cr => `<li><strong>${esc(criterionLabel(cr))}</strong><span>${esc(categoryLabel(cr.category_code))} · out of ${Number(cr.max_score || 0).toFixed(0)}</span></li>`).join('')}</ul></article>`;
         }
         html += '<article class="ai-section"><div class="ai-section-header"><h2>Strengths</h2></div>' + (strengths.length
             ? '<div class="ai-card-grid">' + strengths.slice(0, 4).map(cr => assessmentCard(cr, 'strength')).join('') + '</div>'
@@ -800,8 +814,8 @@ document.addEventListener('DOMContentLoaded', () => {
         html += '<article class="ai-section"><div class="ai-section-header"><h2>Areas for improvement</h2></div>' + (concerns.length
             ? '<div class="ai-card-grid">' + concerns.slice(0, 4).map(cr => assessmentCard(cr, 'concern')).join('') + '</div>'
             : '<p class="ai-empty-section success">Every scored criterion reached at least 50%.</p>') + '</article>';
-        html += `<p class="ov-nav-hint"><button type="button" class="ov-nav-link" data-tab="evaluation">See every criterion with its evidence in Scores →</button></p>
-            <p class="ai-report-footer">This assessment was written by the AI from the repository’s contents. Check flagged criteria in Review before using the mark.</p>`;
+        html += `<p class="ov-nav-hint"><button type="button" class="ov-nav-link" data-tab="scores">See every criterion and what the AI based it on, in Scores →</button></p>
+            <p class="ai-report-footer">Written by the AI from the repository’s contents. Check the flagged criteria in Review before using the mark.</p>`;
         container.innerHTML = html;
     }
 
@@ -832,12 +846,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const running = r.status === 'Evaluating';
         const done = r.status === 'Completed';
+        const scored = done && r.evaluation_result;
         document.getElementById('repositoryActions').innerHTML =
-            '<div class="dropdown"><button type="button" class="secondary-btn" id="repositoryActionsButton" aria-haspopup="true" aria-expanded="false" aria-controls="repositoryActionsMenu">Actions <span aria-hidden="true">▾</span></button>' +
-            '<div class="dropdown-menu" id="repositoryActionsMenu">' +
-            (done && r.evaluation_result ? '<a href="/sessions/' + sid + '/repositories/' + rid + '/report">Download report</a>' : '') +
-            (running ? '' : '<button type="button" data-run="' + (done && r.evaluation_result ? 'reevaluate' : 'evaluate') + '">' + (done && r.evaluation_result ? 'Re-evaluate…' : 'Evaluate now') + '</button>') +
-            '</div></div>';
+            (scored ? '<a class="secondary-btn" href="/sessions/' + sid + '/repositories/' + rid + '/report">Download PDF report</a>' : '') +
+            (running ? '' : '<button type="button" class="' + (scored ? 'secondary-btn' : 'primary-btn') + '" data-run="' + (scored ? 'reevaluate' : 'evaluate') + '">' + (scored ? 'Evaluate again…' : 'Evaluate now') + '</button>');
 
         const progressPanel = document.getElementById('evalProgress');
         progressPanel.hidden = !running;
@@ -880,9 +892,9 @@ document.addEventListener('DOMContentLoaded', () => {
     async function runEvaluation(again) {
         const overrides = (repository.overrides || []).length;
         const message = again
-            ? 'Re-evaluate ' + repository.roll_number + '? The AI scores are replaced' + (overrides ? ', and ' + plural(overrides, 'score') + ' you reviewed will be discarded' : '') + '. This can’t be undone.'
-            : 'Evaluate ' + repository.roll_number + ' against the session’s rubric?';
-        if (!await confirmAction(message, again ? 'Re-evaluate repository' : 'Evaluate repository')) return;
+            ? 'The AI marks it again and its current scores are replaced' + (overrides ? ', including ' + plural(overrides, 'score') + ' you reviewed' : '') + '. This can’t be undone.'
+            : 'The AI marks it with the session’s rubric. This takes a few minutes; you can leave this page.';
+        if (!await confirmAction(message, (again ? 'Evaluate ' : 'Evaluate ') + repository.roll_number + (again ? ' again?' : '?'))) return;
         const response = await fetch('/api/sessions/' + sid + '/repositories/' + rid + '/' + (again ? 'reevaluate' : 'evaluate'), { method: 'POST' }).catch(() => null);
         if (!response || !response.ok) {
             const d = response ? await response.json().catch(() => ({})) : {};
@@ -917,7 +929,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // ---- Tabs: ARIA tabs pattern, the open tab kept in the URL (?tab=) ----
 
     const tabList = document.getElementById('repositoryTabs');
-    const TAB_ALIASES = { quality: 'evaluation' };
+    const TAB_ALIASES = { quality: 'scores', evaluation: 'scores', ingestion: 'files' };
     function selectTab(name, focus) {
         name = TAB_ALIASES[name] || name;
         const button = tabList.querySelector('[data-tab="' + CSS.escape(name) + '"]');
@@ -953,16 +965,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
         const run = e.target.closest('[data-run]');
-        if (run) { closeActions(); runEvaluation(run.dataset.run === 'reevaluate'); return; }
-        const actions = e.target.closest('#repositoryActionsButton');
-        if (actions) {
-            const menu = document.getElementById('repositoryActionsMenu');
-            const open = !menu.classList.contains('open');
-            menu.classList.toggle('open', open);
-            actions.setAttribute('aria-expanded', String(open));
-            return;
-        }
-        if (!e.target.closest('#repositoryActionsMenu')) closeActions();
+        if (run) { runEvaluation(run.dataset.run === 'reevaluate'); return; }
         const category = e.target.closest('.eval-category-header');
         if (category) {
             const open = category.parentElement.classList.toggle('open');
@@ -977,14 +980,6 @@ document.addEventListener('DOMContentLoaded', () => {
             evidence.setAttribute('aria-expanded', String(open));
         }
     });
-    function closeActions() {
-        const menu = document.getElementById('repositoryActionsMenu');
-        if (menu && menu.classList.contains('open')) {
-            menu.classList.remove('open');
-            document.getElementById('repositoryActionsButton').setAttribute('aria-expanded', 'false');
-        }
-    }
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeActions(); });
     // The Review tab reports changed scores so the mark and flags above it stay current.
     document.addEventListener('review-changed', () => load());
 

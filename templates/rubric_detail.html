@@ -1,2 +1,101 @@
-{% extends "base.html" %}{% block content %}<div id="rubricPage" data-version-id="{{ version_id }}"><header class="page-heading modern-heading"><div><div class="breadcrumbs"><a href="/rubrics">Rubrics</a><span>/</span><span>Template</span></div><div class="title-row"><div id="rubricNameContainer"></div><span id="rubricType" class="status-badge"></span><span id="rubricVersion" class="count-pill"></span></div><div id="rubricDescriptionContainer"></div></div><div id="rubricActions" class="action-row"></div></header><div class="stats-grid session-stats" id="rubricStats"></div><section class="panel"><div class="panel-header"><div><p class="eyebrow">Scoring structure</p><h2>Categories and criteria</h2></div><button id="addCategory" class="secondary-btn" onclick="addCategory()" hidden>+ Category</button></div><div id="categoryList" class="rubric-category-list"><div class="skeleton-row"></div></div><div id="editorActions" class="dialog-actions" hidden><button class="secondary-btn" onclick="loadRubric()">Discard</button><button class="primary-btn" onclick="saveRubric()">Save new version</button></div></section></div>
-<script>const versionId=rubricPage.dataset.versionId,editRequested=new URLSearchParams(location.search).has('edit');let rubric=null,editing=false;const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));function renderHeader(){rubricNameContainer.innerHTML=editing&&!rubric.is_read_only?`<input id="rubricNameInput" class="rubric-text-input" value="${esc(rubric.name)}" placeholder="Rubric name">`:`<h1 id="rubricName">${esc(rubric.name)}</h1>`;rubricDescriptionContainer.innerHTML=editing&&!rubric.is_read_only?`<textarea id="rubricDescriptionInput" class="rubric-textarea" rows="3" placeholder="Description">${esc(rubric.description||'')}</textarea>`:`<p id="rubricDescription" class="hero-copy">${esc(rubric.description||'No description')}</p>`}function draw(){renderHeader();rubricType.textContent=rubric.rubric_type+(rubric.is_default?' · Default':'');rubricType.className='status-badge '+(rubric.rubric_type==='System'?'session-completed':'session-active');rubricVersion.textContent='v'+rubric.version;rubricStats.innerHTML=`<article class="metric-card"><p class="metric-label">Categories</p><p class="metric-value">${rubric.categories.length}</p></article><article class="metric-card"><p class="metric-label">Criteria</p><p class="metric-value">${rubric.categories.reduce((n,x)=>n+x.criteria.length,0)}</p></article><article class="metric-card"><p class="metric-label">Maximum score</p><p class="metric-value">${rubric.total_score}</p></article><article class="metric-card"><p class="metric-label">Access</p><p class="metric-value small-value">${rubric.is_read_only?'Read-only':'Editable'}</p></article>`;rubricActions.innerHTML=`<button class="secondary-btn" onclick="duplicateCurrent()">Duplicate rubric</button>${!rubric.is_read_only?'<button class="primary-btn" onclick="setEditing(true)">Edit rubric</button>':''}`;renderCategories();if(editRequested&&!rubric.is_read_only)setEditing(true)}function renderCategories(){categoryList.innerHTML=rubric.categories.map((c,ci)=>`<article class="rubric-category"><div class="rubric-category-head"><div><span class="category-code">${editing&&!rubric.is_read_only?`<input value="${esc(c.code)}" data-field="code">`:esc(c.code)}</span>${editing&&!rubric.is_read_only?`<input value="${esc(c.name)}" data-field="name" class="rubric-category-name">`:`<h3>${esc(c.name)}</h3>`}</div><div class="row-actions"><strong>${Number(c.max_score)} pts</strong>${editing&&!rubric.is_read_only?`<button type="button" class="icon-btn" onclick="removeCategory(this.closest('.rubric-category'))">×</button>`:''}</div></div><div class="criteria-list">${c.criteria.map((x,xi)=>`<div class="criterion-row"><span>${editing&&!rubric.is_read_only?`<input value="${esc(x.name)}" data-field="criterion-name">`:esc(x.name)}</span><span class="criterion-key">${esc(x.criterion_key)}</span>${editing&&!rubric.is_read_only?`<input type="number" min="0" step=".5" value="${Number(x.max_score)}" data-field="score"><button type="button" class="icon-btn" onclick="removeCriterion(this.closest('.criterion-row'))">×</button>`:`<strong>${Number(x.max_score)}</strong>`}</div>`).join('')}</div>${editing&&!rubric.is_read_only?`<button type="button" class="table-btn" onclick="addCriterion(this.closest('.rubric-category'))">+ Add criterion</button>`:''}</article>`).join('')}function setEditing(value){editing=value;addCategory.hidden=!value;editorActions.hidden=!value;renderCategories();renderHeader()}function addCategory(){if(!editing||rubric.is_read_only)return;rubric.categories.push({code:`C${rubric.categories.length+1}`,name:'New category',criteria:[{criterion_key:'new_criterion',name:'New criterion',max_score:5}]});renderCategories()}function addCriterion(card){const list=card.querySelector('.criteria-list');list.insertAdjacentHTML('beforeend',`<div class="criterion-row"><span><input value="New criterion" data-field="criterion-name"></span><span class="criterion-key">new_criterion</span><input type="number" min="0" step=".5" value="5" data-field="score"><button type="button" class="icon-btn" onclick="removeCriterion(this.closest('.criterion-row'))">×</button></div>`)}function removeCategory(card){card.remove()}function removeCriterion(row){row.remove()}async function loadRubric(){rubric=(await fetch(`/api/rubrics/versions/${versionId}`).then(r=>r.json())).rubric;editing=false;draw()}async function duplicateCurrent(){const r=await fetch(`/api/rubrics/versions/${versionId}/duplicate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:rubric.name+' Copy'})}),d=await r.json();if(r.ok){toast('Rubric duplicated');location.href='/rubrics/'+d.version_id+'?edit=1'}}async function saveRubric(){const cards=[...categoryList.querySelectorAll('.rubric-category')],categories=cards.map((card,ci)=>({code:card.querySelector('[data-field=code]').value,name:card.querySelector('[data-field=name]').value,criteria:[...card.querySelectorAll('.criterion-row')].map((row,xi)=>({key:rubric.categories[ci].criteria[xi]?rubric.categories[ci].criteria[xi].criterion_key:row.querySelector('.criterion-key').textContent.trim(),name:row.querySelector('[data-field=criterion-name]').value,max_score:Number(row.querySelector('[data-field=score]').value)}))}));const nextName=(document.getElementById('rubricNameInput')?.value||'').trim()||rubric.name;const nextDescription=document.getElementById('rubricDescriptionInput')?.value||rubric.description||'';const r=await fetch(`/api/rubrics/${rubric.id}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:nextName,description:nextDescription,categories})}),d=await r.json();if(!r.ok)return toast(d.error,'error');toast('New rubric version saved');location.href='/rubrics/'+d.version_id}loadRubric()</script>{% endblock %}
+{% extends "base.html" %}{% block content %}
+<div id="rubricPage" data-version-id="{{ version_id }}">
+  <header class="page-heading">
+    <div>
+      <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/rubrics">Rubrics</a><span aria-hidden="true">/</span><span id="crumbName">Rubric</span></nav>
+      <div class="title-row"><h1 id="rubricName">Rubric</h1><span id="rubricType" class="status-badge"></span></div>
+      <p id="rubricDescription" class="hero-copy"></p>
+      <p class="rubric-meta" id="rubricMeta"></p>
+    </div>
+    <div id="rubricActions" class="action-row"></div>
+  </header>
+  <div id="rubricError" class="api-error" role="alert" hidden></div>
+
+  <section class="panel" id="viewer" aria-labelledby="viewerTitle">
+    <div class="panel-header"><h2 id="viewerTitle">What the AI marks</h2></div>
+    <div id="categoryList" class="rubric-category-list"><div class="skeleton-row"></div></div>
+  </section>
+
+  <form id="editor" class="rubric-form" hidden>
+    <p class="card-note is-info">Saving makes a new version. Sessions already using this rubric keep the version they were marked with.</p>
+    <section class="panel form-grid">
+      <label class="field"><span>Rubric name</span><input id="nameInput" required></label>
+      <label class="field"><span>Description (optional)</span><textarea id="descriptionInput" rows="2"></textarea></label>
+    </section>
+    <div class="workspace-heading rubric-builder-heading"><div><h2>What the AI marks</h2><p class="panel-sub" id="rubricTotal"></p></div><button type="button" class="secondary-btn" id="addGroup">Add a group</button></div>
+    <div id="builder" class="rubric-builder-list"></div>
+    <div class="form-actions"><button type="button" class="secondary-btn" id="cancelEdit">Cancel</button><button class="primary-btn">Save as a new version</button></div>
+  </form>
+</div>
+<script src="{{ url_for('static', filename='js/rubric_editor.js') }}"></script>
+<script>
+(function () {
+  var versionId = document.getElementById('rubricPage').dataset.versionId, rubric = null, editor = null;
+  function points(n) { n = Number(n); return (n % 1 ? n.toFixed(1) : n) + (n === 1 ? ' point' : ' points'); }
+  function draw() {
+    var locked = rubric.is_read_only, count = rubric.categories.reduce(function (n, c) { return n + c.criteria.length; }, 0);
+    document.title = rubric.name + ' · Rubrics';
+    document.getElementById('crumbName').textContent = rubric.name;
+    document.getElementById('rubricName').textContent = rubric.name;
+    document.getElementById('rubricDescription').textContent = rubric.description || '';
+    var type = document.getElementById('rubricType');
+    type.textContent = locked ? 'Built-in' : 'Yours';
+    type.className = 'status-badge ' + (locked ? 'session-completed' : 'session-active');
+    document.getElementById('rubricMeta').textContent = window.plural(count, 'criterion', 'criteria') + ' in ' + window.plural(rubric.categories.length, 'group') +
+      ' · ' + points(rubric.total_score) + ', scaled to 20 · version ' + rubric.version + (rubric.is_default ? ' · used for new sessions' : '');
+    document.getElementById('rubricActions').innerHTML = '<button type="button" class="' + (locked ? 'primary-btn' : 'secondary-btn') + '" id="copyRubric">Make an editable copy</button>' +
+      (locked ? '' : '<button type="button" class="primary-btn" id="editRubric">Edit</button>');
+    document.getElementById('categoryList').innerHTML = rubric.categories.map(function (c) {
+      return '<article class="rubric-category"><div class="rubric-category-head"><h3>' + esc(c.name) + '</h3><strong>' + points(c.max_score) + '</strong></div>' +
+        '<ul class="criteria-list">' + c.criteria.map(function (x) {
+          return '<li class="criterion-row"><span>' + esc(x.name) + '</span><strong>' + points(x.max_score) + '</strong></li>';
+        }).join('') + '</ul></article>';
+    }).join('');
+  }
+  function setEditing(on) {
+    document.getElementById('viewer').hidden = on;
+    document.getElementById('editor').hidden = !on;
+    document.getElementById('rubricActions').hidden = on;
+    if (!on) return;
+    document.getElementById('nameInput').value = rubric.name;
+    document.getElementById('descriptionInput').value = rubric.description || '';
+    var host = document.getElementById('builder');
+    host.innerHTML = '';
+    host.replaceWith(host = host.cloneNode(false));
+    editor = RubricEditor(host, document.getElementById('rubricTotal'), rubric.categories.map(function (c) {
+      return { code: c.code, name: c.name, criteria: c.criteria.map(function (x) { return { key: x.criterion_key, name: x.name, max_score: x.max_score }; }) };
+    }));
+    document.getElementById('nameInput').focus();
+  }
+  async function load() {
+    var r = await fetch('/api/rubrics/versions/' + versionId);
+    var d = await r.json().catch(function () { return {}; });
+    if (!r.ok) { var box = document.getElementById('rubricError'); box.hidden = false; box.textContent = d.error || 'This rubric could not be loaded.'; return; }
+    rubric = d.rubric;
+    draw();
+    setEditing(new URLSearchParams(location.search).has('edit') && !rubric.is_read_only);
+  }
+  document.addEventListener('click', async function (e) {
+    if (e.target.closest('#editRubric')) setEditing(true);
+    else if (e.target.closest('#cancelEdit')) { setEditing(false); history.replaceState(null, '', location.pathname); }
+    else if (e.target.closest('#addGroup')) editor.addGroup();
+    else if (e.target.closest('#copyRubric')) {
+      var r = await fetch('/api/rubrics/versions/' + versionId + '/duplicate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: rubric.name + ' (copy)' }) });
+      var d = await r.json();
+      if (!r.ok) return toast(d.error || 'The copy could not be made.', 'error');
+      toast('Copy made: you can edit it now');
+      location.href = '/rubrics/' + d.version_id + '?edit=1';
+    }
+  });
+  document.getElementById('editor').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var r = await fetch('/api/rubrics/' + rubric.id, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: document.getElementById('nameInput').value.trim() || rubric.name, description: document.getElementById('descriptionInput').value, categories: editor.collect() }) });
+    var d = await r.json();
+    if (!r.ok) return toast(d.error || 'The rubric could not be saved.', 'error');
+    toast('Saved as version ' + (d.version || 'new'));
+    location.href = '/rubrics/' + d.version_id;
+  });
+  load();
+})();
+</script>{% endblock %}

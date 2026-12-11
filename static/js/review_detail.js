@@ -131,10 +131,10 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!isOpen) return html + '</div>';
         var error = hasDraft ? validate(item, value) : (item.ai_score === null && !item.overridden ? validate(item, value) : '');
         var conf = item.confidence == null || item.not_evaluated ? ''
-            : '<span class="c-conf ' + (item.confidence >= 0.7 ? 'high' : item.confidence >= 0.5 ? 'medium' : 'low') + '">AI was ' + Math.round(item.confidence * 100) + '% sure</span>';
+            : '<span class="c-conf ' + (item.confidence >= 0.7 ? 'high' : item.confidence >= 0.5 ? 'medium' : 'low') + '">' + (item.confidence >= 0.7 ? 'AI confident' : item.confidence >= 0.5 ? 'AI fairly sure' : 'AI unsure: please check') + '</span>';
         var evidence = item.evidence.length
             ? item.evidence.map(function(e) { return '<li>' + esc(e) + '</li>'; }).join('')
-            : '<li class="rc-ev-none">No evidence recorded</li>';
+            : '<li class="rc-ev-none">Nothing recorded</li>';
         var inputId = 'score-' + k.replace(/[^A-Za-z0-9_-]/g, '-');
         html += '<div class="rc-body">' +
             '<div class="rc-ai">' +
@@ -143,7 +143,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 ? '<p class="rc-note">The AI could not score this criterion, so it counts as 0. Read the repository and enter your own score.</p>'
                 : (item.remarks ? '<div class="rc-reasoning"><strong>Why?</strong><p>' + esc(item.remarks) + '</p></div>' : '')) + '</div>' +
             '</div>' +
-            '<div class="rc-evidence"><strong>Evidence</strong><ul>' + evidence + '</ul></div>' +
+            '<div class="rc-evidence"><strong>What the AI looked at</strong><ul>' + evidence + '</ul></div>' +
             '<div class="rc-instructor-box">' +
             '<div class="rc-instructor-row"><label for="' + inputId + '">Your score</label>' +
             '<input id="' + inputId + '" type="number" class="rc-instructor-input' + (differs ? ' rc-changed' : '') + '" step="0.5" min="0" max="' + item.max_score + '" inputmode="decimal" ' +
@@ -171,7 +171,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         if (rubricMismatch()) {
             panel.innerHTML = '<div class="grading-banner is-risk" role="alert"><div><strong>These scores can’t be reviewed</strong><p>The result was scored with criteria from a different rubric than ' +
-                esc((reviewData.rubric && reviewData.rubric.name) || 'the one it is recorded against') + '. Re-evaluate the repository (Actions menu) to score it against the session’s rubric, then review it here.</p></div></div>';
+                esc((reviewData.rubric && reviewData.rubric.name) || 'the one it is recorded against') + '. Use “Evaluate again” at the top of the page to mark it with the session’s rubric, then review it here.</p></div></div>';
             return;
         }
         var done = criteria.filter(function(c) { return c.overridden; }).length;
@@ -205,7 +205,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         html += '<div class="rc-overall"><div class="rc-overall-left"><span class="rc-overall-label">Mark (saved)</span>' +
             '<span class="rc-overall-value">' + Number(ev.normalized_to_20 || 0).toFixed(1) + ' <small>/ 20</small></span>' +
-            '<span class="rc-overall-norm">' + Number(ev.total_score || 0).toFixed(1) + ' of ' + fmt(ev.max_score || 0) + ' rubric points</span></div>' +
+            '<span class="rc-overall-norm">' + Number(ev.total_score || 0).toFixed(1) + ' of ' + fmt(ev.max_score || 0) + ' rubric points, scaled to 20</span></div>' +
             '<div class="rc-overall-right"><span class="rc-auto-badge">Updates each time you save a score</span></div></div>';
 
         var audit = reviewData.audit || [];

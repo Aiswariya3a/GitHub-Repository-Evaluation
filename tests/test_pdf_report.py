@@ -17,9 +17,9 @@ def row(**kw):
 
 
 @pytest.mark.parametrize("kw,label", [
-    ({"status": "Evaluating"}, "Running"), ({"status": "Failed"}, "Failed"), ({"status": "Pending"}, "Not evaluated"),
-    ({"rubric_mismatch": True, "review_status": "pending"}, "Scored with another rubric"),
-    ({"review_status": "in_review"}, "In review"), ({"review_status": "pending"}, "Awaiting review"),
+    ({"status": "Evaluating"}, "Evaluating"), ({"status": "Failed"}, "Failed"), ({"status": "Pending"}, "Not evaluated"),
+    ({"rubric_mismatch": True, "review_status": "pending"}, "Needs re-evaluation"),
+    ({"review_status": "in_review"}, "Review started"), ({"review_status": "pending"}, "Needs review"),
     ({"review_status": "reviewed"}, "Reviewed"), ({"mark": 17.0}, "Strong"), ({"mark": None}, "No AI score"),
 ])
 def test_status_matches_the_session_page(kw, label):
@@ -64,7 +64,7 @@ def test_scores_from_another_rubric_are_shown_separately():
 
 def _repo(**kw):
     r = {"id": "r1", "roll": "711724UAD149", "url": "https://github.com/a/b", "status": "Completed", "error": "",
-         "mark": 12.7, "points": 31.7, "max_points": 50, "band": "On track", "label": "Awaiting review", "provisional": True,
+         "mark": 12.7, "points": 31.7, "max_points": 50, "band": "On track", "label": "Needs review", "provisional": True,
          "review_status": "pending", "rubric_mismatch": False, "not_scored_count": 1, "commits": 98, "public": True,
          "readme": False, "evaluated_at": datetime(2026, 7, 18, tzinfo=timezone.utc),
          "rubric": {"name": "Common <Repo> & Co", "version": 1},
@@ -123,3 +123,20 @@ def test_session_without_setup_says_so(tmp_path):
     data["session"]["setup"] = []
     path = pdf_gen._build(str(tmp_path / "s.pdf"), pdf_gen.session_story(data, pdf_gen._styles()), "x")
     assert "No assignment setup recorded" in _text(path)
+
+
+def test_marks_sheet_flags_marks_that_may_change(monkeypatch):
+    from openpyxl import load_workbook
+    from services import marks_export
+    final = _repo(id="r2", roll="711724UAD001", mark=15.2, provisional=False, review_status="reviewed", not_scored_count=0,
+                  label="Reviewed", checks=[])
+    failed = _repo(id="r3", roll="711724UAD002", status="Failed", error="Clone failed", mark=None, provisional=False,
+                   review_status=None, not_scored_count=0, label="Failed", checks=[])
+    monkeypatch.setattr(marks_export, "collect", lambda sid: _data([_repo(), final, failed]))
+    ws = load_workbook(marks_export.marks_workbook("s")).active
+    rows = {r[0]: r for r in ws.iter_rows(min_row=5, values_only=True) if r[0]}
+    assert ws["A1"].value == "Batch <A> & B" and [c.value for c in ws[4]][:4] == ["Roll number", "Repository", "Mark (out of 20)", "Final?"]
+    assert rows["711724UAD149"][2:4] == (12.7, "No") and "Not reviewed yet" in rows["711724UAD149"][5]
+    assert ws["A5"].fill.fgColor.rgb.endswith("FEF3C7")
+    assert rows["711724UAD001"][2:4] == (15.2, "Yes") and not rows["711724UAD001"][5]
+    assert rows["711724UAD002"][2] is None and rows["711724UAD002"][5] == "Clone failed"

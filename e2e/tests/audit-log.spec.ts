@@ -1,9 +1,9 @@
 import { test, expect } from '@playwright/test';
 
-test.describe('Audit Log Page (Phase 13-02)', () => {
+test.describe('Audit log page', () => {
   test('navigates to /audit and renders the audit page', async ({ page }) => {
     await page.goto('/audit');
-    await expect(page).toHaveTitle(/Audit Log/);
+    await expect(page).toHaveTitle(/Audit log/i);
     await expect(page.getByRole('heading', { name: /Audit Log/i })).toBeVisible();
   });
 
@@ -11,7 +11,7 @@ test.describe('Audit Log Page (Phase 13-02)', () => {
     await page.goto('/audit');
     const table = page.locator('#auditTable');
     await expect(table).toBeVisible();
-    for (const col of ['Timestamp', 'Session', 'Repository', 'Action', 'Performed By', 'Details']) {
+    for (const col of ['When', 'Student', 'Session', 'What happened', 'Who', 'Details']) {
       await expect(table.locator(`th:has-text("${col}")`)).toHaveCount(1);
     }
   });
@@ -50,5 +50,12 @@ test.describe('Audit Log Page (Phase 13-02)', () => {
     await expect(links.first()).toBeVisible({ timeout: 10_000 });
     const href = await links.first().getAttribute('href');
     expect(href).toMatch(/\/sessions\/[^/]+\/repositories\/[^/]+/);
+  });
+
+  test('shows people by name, never as a user id', async ({ page }) => {
+    await page.goto('/audit');
+    await expect(page.locator('#auditBody tr').first()).toBeVisible({ timeout: 10_000 });
+    const who = await page.locator('#auditBody td[data-label="Who"]').allTextContents();
+    for (const w of who) expect(w).not.toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-/);
   });
 });

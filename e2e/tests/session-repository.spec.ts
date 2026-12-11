@@ -15,15 +15,15 @@ function expectedStatus(r: any) {
   if (r.status === 'Evaluating') return 'Running';
   if (r.status === 'Failed') return 'Failed';
   if (r.status === 'Pending') return 'Not evaluated';
-  if (r.rubric_mismatch) return 'Scored with another rubric';
-  if (r.review_status === 'in_review') return 'In review';
-  if (r.needs_review) return 'Awaiting review';
+  if (r.rubric_mismatch) return 'Needs re-evaluation';
+  if (r.review_status === 'in_review') return 'Review started';
+  if (r.needs_review) return 'Needs review';
   if (r.has_review) return 'Reviewed';
   return r.display_status;
 }
 
 test.describe('Sessions list', () => {
-  test('cards show the review backlog and keep Delete outside the link', async ({ page }) => {
+  test('cards show the review backlog and keep Delete in the menu, outside the link', async ({ page }) => {
     const sessions = await (await page.request.get('/api/sessions')).json();
     test.skip(!sessions.length, 'no sessions');
     await page.goto('/sessions');
@@ -31,7 +31,7 @@ test.describe('Sessions list', () => {
       const card = page.locator('.new-session-card', { has: page.locator(`a[href="/sessions/${s.id}"]`) });
       await expect(card).toBeVisible();
       if (Number(s.awaiting_review) && Number(s.evaluated_count) === Number(s.repository_count)) {
-        await expect(card).toContainText(`${s.awaiting_review} awaiting your review`);
+        await expect(card).toContainText(`${s.awaiting_review} mark${Number(s.awaiting_review) === 1 ? '' : 's'} to review`);
       }
       await expect(card.locator('a .delete-btn')).toHaveCount(0);
       await expect(card.locator('.delete-btn')).toHaveAttribute('aria-label', /Delete session/);
@@ -52,15 +52,15 @@ test.describe('Session page', () => {
     }
   });
 
-  test('"Needs action" counts reviews and filters to them; the rubric is named', async ({ page }) => {
+  test('the summary counts marks to review, the main button leads to them, and the rubric is named', async ({ page }) => {
     const data = await sessionWith(page, d => d.summary.awaiting_review > 0);
     test.skip(!data, 'no session awaiting review');
     await page.goto(`/sessions/${data.session.id}`);
     await expect(page.locator('#sessionRubric')).toContainText(data.session.rubric_name);
-    const tile = page.locator('#needsActionTile');
-    await expect(tile.locator('.metric-value')).toHaveText(String(data.summary.needs_action));
-    await expect(page.locator('#progressSteps')).toContainText(`Reviewed ${data.summary.reviewed} of ${data.summary.queued}`);
-    await tile.click();
+    await expect(page.locator('#sessionStats')).toContainText('To review');
+    await expect(page.locator('#primaryAction')).toHaveText(/^Review \d+ marks?$/);
+    await expect(page.locator('#progressSteps')).toContainText('Reviewed');
+    await page.locator('#filterChips [data-filter="review"]').click();
     await expect(page.locator('#filterChips [data-filter="review"]')).toHaveAttribute('aria-pressed', 'true');
     const expected = data.repositories.filter((r: any) => r.needs_review || r.rubric_mismatch).length;
     await expect(page.locator('#repositoryCount')).toHaveText(String(expected));
@@ -87,7 +87,7 @@ test.describe('Session page', () => {
     const card = page.locator('.repository-card', { has: page.locator(`.repository-card-title[href^="/sessions/${data.session.id}/repositories/${r.id}"]`) });
     await expect(card.locator('.status-badge')).toHaveText('No AI score');
     await expect(card).not.toContainText('0.0/20');
-    if (data.summary.average === null) await expect(page.locator('#sessionStats')).toContainText('No AI marks yet');
+    if (data.summary.average === null) await expect(page.locator('#sessionStats')).toContainText('Class average—');
   });
 });
 
@@ -100,14 +100,14 @@ test.describe('Repository page', () => {
     await expect(page.locator('.grade-mark-value')).toHaveText(`${Number(r.normalized).toFixed(1)}/20`);
     await expect(page.locator('#gradeSummary')).not.toContainText('Grade');
     await expect(page.locator('#sessionBack')).toHaveText(data.session.name);
-    await page.locator('#repositoryTabs [data-tab="evaluation"]').click();
-    await expect(page).toHaveURL(/\?tab=evaluation$/);
-    await expect(page.locator('#tabbtn-evaluation')).toHaveAttribute('aria-selected', 'true');
+    await page.locator('#repositoryTabs [data-tab="scores"]').click();
+    await expect(page).toHaveURL(/\?tab=scores$/);
+    await expect(page.locator('#tabbtn-scores')).toHaveAttribute('aria-selected', 'true');
     const header = page.locator('.eval-category-header').first();
     await header.focus();
     await page.keyboard.press('Enter');
     await expect(header).toHaveAttribute('aria-expanded', 'true');
-    await page.locator('#tabbtn-evaluation').focus();
+    await page.locator('#tabbtn-scores').focus();
     await page.keyboard.press('ArrowRight');
     await expect(page.locator('#tabbtn-collaboration')).toBeFocused();
   });

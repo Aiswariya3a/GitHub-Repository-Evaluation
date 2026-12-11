@@ -32,17 +32,17 @@ def criterion_name(name, key):
 def repository_status(row):
     """The single label shown for a repository; same order as the session page's cards."""
     if row["status"] == "Evaluating":
-        return "Running"
+        return "Evaluating"
     if row["status"] == "Failed":
         return "Failed"
     if row["status"] == "Pending":
         return "Not evaluated"
     if row.get("rubric_mismatch"):
-        return "Scored with another rubric"
+        return "Needs re-evaluation"
     if row.get("review_status") == "in_review":
-        return "In review"
+        return "Review started"
     if row.get("review_status") == "pending":
-        return "Awaiting review"
+        return "Needs review"
     if row.get("review_status") == "reviewed":
         return "Reviewed"
     return mark_band(row.get("mark"))

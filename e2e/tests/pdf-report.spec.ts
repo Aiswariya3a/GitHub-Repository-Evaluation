@@ -35,4 +35,13 @@ test.describe('PDF reports', () => {
     await expect(page).toHaveURL(new RegExp(`/repositories/${found.r.id}$`));
     await expect(page.locator('.flash-messages')).toContainText('no AI evaluation to report');
   });
+
+  test('the session marks sheet downloads as an Excel file', async ({ page }) => {
+    const sessions = await (await page.request.get('/api/sessions')).json();
+    test.skip(!sessions.length, 'no sessions');
+    const res = await page.request.get(`/sessions/${sessions[0].id}/marks.xlsx`);
+    expect(res.status()).toBe(200);
+    expect(res.headers()['content-type']).toContain('spreadsheetml');
+    expect((await res.body()).subarray(0, 2).toString()).toBe('PK');
+  });
 });

@@ -11,14 +11,15 @@
   </header>
   <div id="rubricError" class="api-error" role="alert" hidden></div>
 
-  <section class="panel" id="viewer" aria-labelledby="viewerTitle">
-    <div class="panel-header"><h2 id="viewerTitle">What the AI marks</h2></div>
-    <div id="categoryList" class="rubric-category-list"><div class="skeleton-row"></div></div>
+  <section id="viewer" class="rubric-viewer" aria-labelledby="viewerTitle">
+    <h2 id="viewerTitle">What the AI marks</h2>
+    <p class="panel-sub">Each group lists the criteria the AI scores and the points each is worth.</p>
+    <div id="categoryList" class="rubric-category-grid"><div class="skeleton-row"></div></div>
   </section>
 
   <form id="editor" class="rubric-form" hidden>
     <p class="card-note is-info">Saving makes a new version. Sessions already using this rubric keep the version they were marked with.</p>
-    <section class="panel form-grid">
+    <section class="panel rubric-meta-form">
       <label class="field"><span>Rubric name</span><input id="nameInput" required></label>
       <label class="field"><span>Description (optional)</span><textarea id="descriptionInput" rows="2"></textarea></label>
     </section>
@@ -46,9 +47,9 @@
     document.getElementById('rubricActions').innerHTML = '<button type="button" class="' + (locked ? 'primary-btn' : 'secondary-btn') + '" id="copyRubric">Make an editable copy</button>' +
       (locked ? '' : '<button type="button" class="primary-btn" id="editRubric">Edit</button>');
     document.getElementById('categoryList').innerHTML = rubric.categories.map(function (c) {
-      return '<article class="rubric-category"><div class="rubric-category-head"><h3>' + esc(c.name) + '</h3><strong>' + points(c.max_score) + '</strong></div>' +
-        '<ul class="criteria-list">' + c.criteria.map(function (x) {
-          return '<li class="criterion-row"><span>' + esc(x.name) + '</span><strong>' + points(x.max_score) + '</strong></li>';
+      return '<article class="rubric-group-card"><div class="rubric-group-card-head"><h3>' + esc(window.plainName(c.name)) + '</h3><span class="points-pill">' + points(c.max_score) + '</span></div>' +
+        '<ul class="rubric-criteria">' + c.criteria.map(function (x) {
+          return '<li><span>' + esc(window.plainName(x.name)) + '</span><strong>' + points(x.max_score) + '</strong></li>';
         }).join('') + '</ul></article>';
     }).join('');
   }

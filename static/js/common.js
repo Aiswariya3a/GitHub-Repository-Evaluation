@@ -1,3 +1,10 @@
+// Criterion and group names are sometimes stored as keys ("code_comments"): show them as words.
+window.plainName = function(s) {
+    s = String(s || '');
+    if (!/^[a-z0-9]+(_[a-z0-9]+)+$|^[a-z0-9]+$/.test(s)) return s;
+    s = s.replace(/_/g, ' ');
+    return s.charAt(0).toUpperCase() + s.slice(1);
+};
 // Small inline icons, so state is never shown with a text character.
 window.checkIcon = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 window.alertIcon = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 7v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17" r="1.4" fill="currentColor"/></svg>';

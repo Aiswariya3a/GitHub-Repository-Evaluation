@@ -10,7 +10,7 @@
         row.className = 'criterion-builder-row';
         if (x && x.key) row.dataset.key = x.key;
         row.innerHTML =
-            '<label class="field grow"><span>Criterion</span><input class="criterion-name-input" required placeholder="e.g. Code is readable and commented" value="' + esc((x && x.name) || '') + '"></label>' +
+            '<label class="field grow"><span>Criterion</span><input class="criterion-name-input" required placeholder="e.g. Code is readable and commented" value="' + esc(window.plainName((x && x.name) || '')) + '"></label>' +
             '<label class="field points"><span>Points</span><input class="criterion-score-input" type="number" min="0.5" step="0.5" required value="' + ((x && x.max_score) != null ? Number(x.max_score) : 5) + '"></label>' +
             '<button type="button" class="icon-btn remove-criterion" aria-label="Remove this criterion"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>';
         return row;
@@ -21,7 +21,7 @@
         card.className = 'panel rubric-builder';
         if (c && c.code) card.dataset.code = c.code;
         card.innerHTML =
-            '<div class="rubric-builder-head"><label class="field grow"><span>Group name</span><input class="category-name-input" required placeholder="e.g. Code quality" value="' + esc((c && c.name) || '') + '"></label>' +
+            '<div class="rubric-builder-head"><label class="field grow"><span>Group name</span><input class="category-name-input" required placeholder="e.g. Code quality" value="' + esc(window.plainName((c && c.name) || '')) + '"></label>' +
             '<span class="group-total" aria-live="polite"></span>' +
             '<button type="button" class="secondary-btn remove-group">Remove group</button></div>' +
             '<div class="builder-criteria"></div>' +

@@ -7,13 +7,13 @@
   <div class="action-row"><a class="primary-btn" href="/rubrics/new">Write a new rubric</a></div>
 </header>
 
-<section class="session-group" aria-labelledby="customTitle">
-  <div class="section-title"><h2 id="customTitle">Your rubrics</h2></div>
-  <div id="customRubrics" class="session-card-grid"><div class="skeleton-card"></div></div>
+<section class="rubric-group" aria-labelledby="customTitle">
+  <div class="rubric-group-head"><h2 id="customTitle">Your rubrics</h2><p class="panel-sub">Rubrics you made or copied. You can edit these.</p></div>
+  <div id="customRubrics" class="rubric-grid"><div class="skeleton-card"></div></div>
 </section>
-<section class="session-group rubric-section" aria-labelledby="systemTitle">
-  <div class="section-title"><h2 id="systemTitle">Built-in rubrics</h2><p class="panel-sub">Ready to use, but locked. Make an editable copy to change one.</p></div>
-  <div id="systemRubrics" class="session-card-grid"><div class="skeleton-card"></div></div>
+<section class="rubric-group" aria-labelledby="systemTitle">
+  <div class="rubric-group-head"><h2 id="systemTitle">Built-in rubrics</h2><p class="panel-sub">Ready to use but locked. To change one, make an editable copy from its ⋯ menu.</p></div>
+  <div id="systemRubrics" class="rubric-grid"><div class="skeleton-card"></div></div>
 </section>
 
 <dialog id="duplicateDialog" class="app-dialog" aria-labelledby="duplicateTitle">
@@ -27,7 +27,7 @@
 </dialog>
 <script>
 (function () {
-  var dialog = document.getElementById('duplicateDialog');
+  var dialog = document.getElementById('duplicateDialog'), usage = {};
   function card(r) {
     var locked = r.is_read_only;
     var menuId = 'rubricMenu-' + r.version_id;
@@ -38,20 +38,35 @@
         '<button type="button" role="menuitem" data-archive="' + esc(r.id) + '" data-name="' + esc(r.name) + '">Archive</button>' +
         '<button type="button" role="menuitem" class="is-danger" data-delete="' + esc(r.id) + '" data-name="' + esc(r.name) + '">Delete…</button>') +
       '</div></div>';
-    return '<article class="session-card rubric-card">' +
-      '<div class="card-top"><span class="status-badge ' + (locked ? 'session-completed' : 'session-active') + '">' + (locked ? 'Built-in' : 'Yours') + '</span>' +
-      (r.is_default ? '<span class="default-label">Used for new sessions</span>' : '') + menu + '</div>' +
-      '<h3><a href="/rubrics/' + esc(r.version_id) + '">' + esc(r.name) + '</a></h3>' +
-      '<p>' + esc(r.description || 'No description') + '</p>' +
-      '<p class="rubric-counts">' + window.plural(r.criterion_count, 'criterion', 'criteria') + ' in ' + window.plural(r.category_count, 'group') + ' · version ' + esc(r.version) + '</p>' +
-      '<div class="card-footer"><span>Updated ' + window.dateShort(r.updated_at) + '</span><a class="table-btn" href="/rubrics/' + esc(r.version_id) + '">View<span class="sr-only"> ' + esc(r.name) + '</span></a></div></article>';
+    var used = usage[r.version_id] || usage['name:' + r.name] || 0;
+    var href = '/rubrics/' + esc(r.version_id);
+    return '<article class="rubric-item">' +
+      '<div class="rubric-item-top"><div class="rubric-badges"><span class="status-badge ' + (locked ? 'session-completed' : 'session-active') + '">' + (locked ? 'Built-in' : 'Yours') + '</span>' +
+      (r.is_default ? '<span class="status-badge status-default">Default for new sessions</span>' : '') + '</div>' + menu + '</div>' +
+      '<h3><a href="' + href + '">' + esc(r.name) + '</a></h3>' +
+      '<p class="rubric-item-desc' + (r.description ? '' : ' muted') + '">' + esc(r.description || 'No description.') + '</p>' +
+      '<dl class="rubric-item-facts">' +
+        '<div><dt>Criteria</dt><dd>' + r.criterion_count + '</dd></div>' +
+        '<div><dt>Groups</dt><dd>' + r.category_count + '</dd></div>' +
+        '<div><dt>Used in</dt><dd>' + window.plural(used, 'session') + '</dd></div>' +
+      '</dl>' +
+      '<div class="rubric-item-foot"><span class="muted">Version ' + esc(r.version) + ' · updated ' + window.dateShort(r.updated_at) + '</span>' +
+      '<a class="secondary-btn" href="' + href + '">Open<span class="sr-only"> ' + esc(r.name) + '</span></a></div></article>';
   }
   async function load() {
-    var items = await fetch('/api/rubrics').then(function (r) { return r.json(); });
+    var both = await Promise.all([fetch('/api/rubrics').then(function (r) { return r.json(); }),
+      fetch('/api/sessions').then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; })]);
+    var items = both[0];
+    usage = {};
+    both[1].forEach(function (x) {
+      var k = x.rubric_version_id || ('name:' + x.rubric_name);
+      usage[k] = (usage[k] || 0) + 1;
+      if (x.rubric_name) usage['name:' + x.rubric_name] = (usage['name:' + x.rubric_name] || 0) + (x.rubric_version_id ? 0 : 1);
+    });
     document.getElementById('systemRubrics').innerHTML = items.filter(function (x) { return x.rubric_type === 'System'; }).map(card).join('') ||
       '<p class="muted">No built-in rubrics.</p>';
     document.getElementById('customRubrics').innerHTML = items.filter(function (x) { return x.rubric_type !== 'System'; }).map(card).join('') ||
-      '<div class="polished-empty"><strong>You haven’t made a rubric yet</strong><p>Make an editable copy of a built-in rubric below, or write a new one.</p></div>';
+      '<div class="rubric-empty"><strong>You haven’t made a rubric yet</strong><p>Copy a built-in rubric below and adjust it, or write a new one.</p></div>';
   }
   document.addEventListener('click', async function (e) {
     var t;

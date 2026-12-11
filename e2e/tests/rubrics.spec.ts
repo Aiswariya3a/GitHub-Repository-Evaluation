@@ -38,4 +38,34 @@ test.describe('Rubrics', () => {
     const values = await page.locator('.criterion-name-input').evaluateAll(els => els.map(e => (e as HTMLInputElement).value));
     for (const v of values) expect(v).not.toMatch(/^[a-z0-9]+_[a-z0-9_]+$/);
   });
+
+  test('each criterion asks what the AI should check, and the description is saved and shown', async ({ page }) => {
+    await page.goto('/rubrics/new');
+    await expect(page.locator('.criterion-desc-input')).toHaveCount(1);
+    await page.fill('#name', 'E2E rubric with descriptions');
+    await page.fill('.category-name-input', 'Documentation');
+    await page.fill('.criterion-name-input', 'README');
+    await page.fill('.criterion-score-input', '4');
+    const what = 'The README says what the project does and how to run it, with one example command.';
+    await page.fill('.criterion-desc-input', what);
+    await expect(page.locator('#rubricTotal')).toContainText('4 points in total');
+    await page.locator('button.primary-btn', { hasText: 'Save rubric' }).click();
+    await expect(page).toHaveURL(/\/rubrics\/[0-9a-f-]+$/);
+    await expect(page.locator('.rubric-criteria')).toContainText(what);
+    const versionId = page.url().split('/').pop();
+    const saved = (await (await page.request.get(`/api/rubrics/versions/${versionId}`)).json()).rubric;
+    expect(saved.categories[0].criteria[0].description).toBe(what);
+    expect(saved.categories[0].criteria[0].criterion_key).toBe('readme');
+    await page.request.delete(`/api/rubrics/${saved.id}`);
+  });
+
+  test('a criterion without a description cannot be saved', async ({ page }) => {
+    await page.goto('/rubrics/new');
+    await page.fill('#name', 'E2E incomplete rubric');
+    await page.fill('.category-name-input', 'Code');
+    await page.fill('.criterion-name-input', 'Readability');
+    await page.locator('button.primary-btn', { hasText: 'Save rubric' }).click();
+    await expect(page).toHaveURL(/\/rubrics\/new$/);
+    expect(await page.locator('.criterion-desc-input').evaluate(e => (e as HTMLTextAreaElement).validity.valueMissing)).toBe(true);
+  });
 });

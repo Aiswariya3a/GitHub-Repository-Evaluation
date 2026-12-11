@@ -43,7 +43,7 @@ document.addEventListener('DOMContentLoaded', function() {
             var item = {
                 category_code: cat.code, category_name: cat.name || humanize(cat.code),
                 criterion_key: crit.criterion_key, criterion_name: crit.name && crit.name !== crit.criterion_key ? crit.name : humanize(crit.criterion_key),
-                max_score: Number(crit.max_score || (r && r.max_score) || 0),
+                max_score: Number(crit.max_score || (r && r.max_score) || 0), description: crit.description || '',
                 score: r ? Number(r.score) : null, confidence: r ? r.confidence : null,
                 evidence: r ? (r.evidence || []) : [], remarks: r ? (r.remarks || '') : '',
                 overridden: !!(r && r.overridden), not_evaluated: !r || !!r.not_evaluated, order: order,
@@ -137,6 +137,7 @@ document.addEventListener('DOMContentLoaded', function() {
             : '<li class="rc-ev-none">Nothing recorded</li>';
         var inputId = 'score-' + k.replace(/[^A-Za-z0-9_-]/g, '-');
         html += '<div class="rc-body">' +
+            (item.description ? '<div class="rc-ask"><strong>What the rubric asks for</strong><p>' + esc(item.description) + '</p></div>' : '') +
             '<div class="rc-ai">' +
             '<div class="rc-ai-left"><span class="rc-ai-label">AI score</span><span class="rc-ai-value">' + (item.ai_score == null ? 'Not scored' : fmt(item.ai_score) + ' <small>/ ' + fmt(item.max_score) + '</small>') + '</span>' + conf + '</div>' +
             '<div class="rc-ai-right">' + (item.not_evaluated && item.ai_score == null

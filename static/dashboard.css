@@ -954,10 +954,32 @@ a.primary-btn:hover,a.secondary-btn:hover{filter:brightness(1.08)}
 .rubric-meta-form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:16px}
 @media(max-width:860px){.rubric-meta-form{grid-template-columns:1fr}.rubric-category-grid{grid-template-columns:1fr}}
 /* Editor: show the Criterion / Points labels once per group, keep them for screen readers on every row */
-.builder-criteria .criterion-builder-row:not(:first-child) .field>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .builder-criteria{gap:8px}
 .rubric-builder .remove-group{background:transparent;border:1px solid var(--border);color:var(--text-secondary);padding:8px 14px;margin-bottom:2px}
 .rubric-builder .remove-group:hover{color:var(--red);border-color:color-mix(in srgb,var(--red) 50%,transparent)}
 .rubric-builder .add-criterion{align-self:flex-start}
 .rubric-item-facts dd{white-space:nowrap}
 .rubric-item-facts{grid-template-columns:minmax(0,.9fr) minmax(0,.9fr) minmax(0,1.3fr)}
+
+/* Criteria with a description of what to check */
+.builder-criteria{display:flex;flex-direction:column;gap:12px}
+.criterion-builder-row{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--skeleton-bg)}
+.criterion-line{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.criterion-line .grow{flex:1 1 240px}
+.criterion-line .points{width:110px}
+.criterion-line .icon-btn{width:44px;height:44px;display:grid;place-items:center}
+.criterion-desc-input{line-height:1.5}
+.field-hint{font-size:.84rem;color:var(--muted)}
+.field-hint.is-warn{color:var(--amber)}
+.rubric-total{font-weight:600;color:var(--text-secondary)}
+.rubric-criteria li{align-items:flex-start}
+.rubric-criterion-text{min-width:0}
+.rubric-criterion-name{color:var(--text);font-weight:600}
+.rubric-criterion-text p{margin:3px 0 0;font-size:.9rem;line-height:1.5;color:var(--text-secondary)}
+.rubric-criterion-text p.is-missing{color:var(--amber);font-style:italic}
+#missingDescriptions{margin:10px 0 0}
+.rc-ask{margin-bottom:12px;padding:10px 14px;border-radius:10px;background:var(--indigo-lighter);border:1px solid var(--border)}
+.rc-ask strong{display:block;font-size:.84rem;color:var(--text-secondary);margin-bottom:2px}
+.rc-ask p{margin:0;line-height:1.55}
+.criterion-builder-row{align-items:stretch;flex-wrap:nowrap}
+.rubric-criterion-text p.is-missing{color:var(--muted);font-style:normal;font-size:.84rem}

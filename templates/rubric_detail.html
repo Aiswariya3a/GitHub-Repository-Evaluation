@@ -13,7 +13,8 @@
 
   <section id="viewer" class="rubric-viewer" aria-labelledby="viewerTitle">
     <h2 id="viewerTitle">What the AI marks</h2>
-    <p class="panel-sub">Each group lists the criteria the AI scores and the points each is worth.</p>
+    <p class="panel-sub">Each criterion says what the AI checks and how many points it is worth.</p>
+    <p class="card-note is-warn" id="missingDescriptions" hidden></p>
     <div id="categoryList" class="rubric-category-grid"><div class="skeleton-row"></div></div>
   </section>
 
@@ -23,7 +24,7 @@
       <label class="field"><span>Rubric name</span><input id="nameInput" required></label>
       <label class="field"><span>Description (optional)</span><textarea id="descriptionInput" rows="2"></textarea></label>
     </section>
-    <div class="workspace-heading rubric-builder-heading"><div><h2>What the AI marks</h2><p class="panel-sub" id="rubricTotal"></p></div><button type="button" class="secondary-btn" id="addGroup">Add a group</button></div>
+    <div class="workspace-heading rubric-builder-heading"><div><h2>What the AI marks</h2><p class="panel-sub">For each criterion, describe what a good submission shows. The AI marks against your description, and reviewers see it when they check a mark.</p><p class="panel-sub rubric-total" id="rubricTotal"></p></div><button type="button" class="secondary-btn" id="addGroup">Add a group</button></div>
     <div id="builder" class="rubric-builder-list"></div>
     <div class="form-actions"><button type="button" class="secondary-btn" id="cancelEdit">Cancel</button><button class="primary-btn">Save as a new version</button></div>
   </form>
@@ -46,10 +47,17 @@
       ' · ' + points(rubric.total_score) + ', scaled to 20 · version ' + rubric.version + (rubric.is_default ? ' · used for new sessions' : '');
     document.getElementById('rubricActions').innerHTML = '<button type="button" class="' + (locked ? 'primary-btn' : 'secondary-btn') + '" id="copyRubric">Make an editable copy</button>' +
       (locked ? '' : '<button type="button" class="primary-btn" id="editRubric">Edit</button>');
+    var missing = rubric.categories.reduce(function (n, c) { return n + c.criteria.filter(function (x) { return !x.description; }).length; }, 0);
+    var note = document.getElementById('missingDescriptions');
+    note.hidden = !missing;
+    note.textContent = missing ? window.plural(missing, 'criterion', 'criteria') + ' ha' + (missing === 1 ? 's' : 've') + ' no description, so the AI guesses what ' + (missing === 1 ? 'it means' : 'they mean') + ' from the name. ' +
+      (locked ? 'Make an editable copy to add descriptions.' : 'Edit the rubric to add them.') : '';
     document.getElementById('categoryList').innerHTML = rubric.categories.map(function (c) {
       return '<article class="rubric-group-card"><div class="rubric-group-card-head"><h3>' + esc(window.plainName(c.name)) + '</h3><span class="points-pill">' + points(c.max_score) + '</span></div>' +
         '<ul class="rubric-criteria">' + c.criteria.map(function (x) {
-          return '<li><span>' + esc(window.plainName(x.name)) + '</span><strong>' + points(x.max_score) + '</strong></li>';
+          return '<li><div class="rubric-criterion-text"><span class="rubric-criterion-name">' + esc(window.plainName(x.name)) + '</span>' +
+            (x.description ? '<p>' + esc(x.description) + '</p>' : '<p class="is-missing">No description yet</p>') +
+            '</div><strong>' + points(x.max_score) + '</strong></li>';
         }).join('') + '</ul></article>';
     }).join('');
   }
@@ -64,7 +72,7 @@
     host.innerHTML = '';
     host.replaceWith(host = host.cloneNode(false));
     editor = RubricEditor(host, document.getElementById('rubricTotal'), rubric.categories.map(function (c) {
-      return { code: c.code, name: c.name, criteria: c.criteria.map(function (x) { return { key: x.criterion_key, name: x.name, max_score: x.max_score }; }) };
+      return { code: c.code, name: c.name, criteria: c.criteria.map(function (x) { return { key: x.criterion_key, name: x.name, description: x.description || '', max_score: x.max_score }; }) };
     }));
     document.getElementById('nameInput').focus();
   }

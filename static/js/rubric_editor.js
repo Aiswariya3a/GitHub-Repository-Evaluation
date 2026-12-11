@@ -9,10 +9,17 @@
         var row = document.createElement('div');
         row.className = 'criterion-builder-row';
         if (x && x.key) row.dataset.key = x.key;
+        var described = !!(x && x.description);
         row.innerHTML =
-            '<label class="field grow"><span>Criterion</span><input class="criterion-name-input" required placeholder="e.g. Code is readable and commented" value="' + esc(window.plainName((x && x.name) || '')) + '"></label>' +
+            '<div class="criterion-line">' +
+            '<label class="field grow"><span>Criterion</span><input class="criterion-name-input" required placeholder="e.g. README" value="' + esc(window.plainName((x && x.name) || '')) + '"></label>' +
             '<label class="field points"><span>Points</span><input class="criterion-score-input" type="number" min="0.5" step="0.5" required value="' + ((x && x.max_score) != null ? Number(x.max_score) : 5) + '"></label>' +
-            '<button type="button" class="icon-btn remove-criterion" aria-label="Remove this criterion"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>';
+            '<button type="button" class="icon-btn remove-criterion" aria-label="Remove this criterion"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>' +
+            '</div>' +
+            '<label class="field"><span>What should the AI check?</span>' +
+            '<textarea class="criterion-desc-input" rows="2" required minlength="15" placeholder="What does a good submission show? Name the files, behaviour or evidence the AI should look for.">' + esc((x && x.description) || '') + '</textarea>' +
+            (x && x.key && !described ? '<small class="field-hint is-warn">Needed: until you describe it, the AI guesses from the name.</small>' : '') +
+            '</label>';
         return row;
     }
 
@@ -75,7 +82,8 @@
                             var key = row.dataset.key;
                             if (!key) { key = slug(name); var base = key, n = 2; while (used[key]) key = base + '_' + n++; }
                             used[key] = true;
-                            return { key: key, name: name, max_score: Number(row.querySelector('.criterion-score-input').value) };
+                            return { key: key, name: name, description: row.querySelector('.criterion-desc-input').value.trim(),
+                                     max_score: Number(row.querySelector('.criterion-score-input').value) };
                         })
                     };
                 });

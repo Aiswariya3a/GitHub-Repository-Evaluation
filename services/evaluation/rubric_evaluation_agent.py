@@ -40,6 +40,7 @@ Use lowercase keys exactly as specified. The full JSON structure must be:
 {"criterion_key": "Q1A_code_quality", "category_code": "Q1A", "score": 3.0, "max_score": 5.0, "confidence": 0.8, "evidence": ["backend/main.py (line 10)", "README.md contains setup instructions"], "remarks": "Good code quality"}
 
 Rules:
+- When the input says what the instructor wants checked, score ONLY against that description; do not invent other requirements
 - Be strict but fair — base scores on demonstrated capability
 - If evidence is insufficient, score low and note it in remarks
 - Confidence < 0.5 means the evidence was unclear or contradictory
@@ -81,6 +82,7 @@ class RubricEvaluationAgent(BaseAgent):
         criterion_key = input_data.get("criterion_key", "unknown")
         category_code = input_data.get("category_code", "unknown")
         criterion_name = input_data.get("criterion_name", "Unknown criterion")
+        criterion_description = str(input_data.get("criterion_description") or "").strip()
         max_score = float(input_data.get("max_score", 1.0))
         evidence = input_data.get("evidence", {})
 
@@ -102,8 +104,14 @@ class RubricEvaluationAgent(BaseAgent):
                 MAX_EVIDENCE_CHARS,
             )
 
+        what_to_check = (
+            f"What the instructor wants checked: {criterion_description}\n"
+            if criterion_description
+            else "No description was given: judge it from the criterion name alone, and lower your confidence.\n"
+        )
         user_prompt = (
-            f"Criterion: {criterion_key} ({criterion_name}) — max {max_score} points\n\n"
+            f"Criterion: {criterion_key} ({criterion_name}) — max {max_score} points\n"
+            f"{what_to_check}\n"
             f"Evidence:\n{evidence_str}"
         )
         if input_data.get("assignment_context"):

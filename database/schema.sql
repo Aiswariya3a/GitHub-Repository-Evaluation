@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS rubric_criteria (
     criterion_key TEXT NOT NULL, name TEXT NOT NULL, max_score NUMERIC(8,2) NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0,
     UNIQUE(category_id,criterion_key)
 );
+-- What the instructor wants checked for each criterion; the AI marks against it.
+ALTER TABLE rubric_criteria ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS evaluation_sessions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

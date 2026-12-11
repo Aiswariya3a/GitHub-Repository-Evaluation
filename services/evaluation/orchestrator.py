@@ -349,6 +349,7 @@ class EvaluationOrchestrator:
                         "criterion_key": crit["criterion_key"],
                         "category_code": cat["code"],
                         "criterion_name": crit["name"],
+                        "criterion_description": crit.get("description") or "",
                         "max_score": float(crit["max_score"]),
                         "evidence": evidence,
                         "assignment_context": context,

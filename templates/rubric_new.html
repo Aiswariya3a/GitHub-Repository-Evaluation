@@ -3,7 +3,7 @@
   <div>
     <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/rubrics">Rubrics</a><span aria-hidden="true">/</span><span>New</span></nav>
     <h1>Write a new rubric</h1>
-    <p class="hero-copy">List what the AI should mark, in groups, with the points each is worth. Write criteria the way you would explain them to a student.</p>
+    <p class="hero-copy">List what the AI should mark, in groups, with the points each is worth and a sentence on what you want checked.</p>
   </div>
 </header>
 <form id="rubricForm" class="rubric-form">
@@ -11,7 +11,7 @@
     <label class="field"><span>Rubric name</span><input id="name" required placeholder="e.g. Python mini project"></label>
     <label class="field"><span>Description (optional)</span><textarea id="description" rows="2" placeholder="What kind of assignment it is for"></textarea></label>
   </section>
-  <div class="workspace-heading rubric-builder-heading"><div><h2>What the AI marks</h2><p class="panel-sub" id="rubricTotal"></p></div><button type="button" class="secondary-btn" id="addGroup">Add a group</button></div>
+  <div class="workspace-heading rubric-builder-heading"><div><h2>What the AI marks</h2><p class="panel-sub">For each criterion, describe what a good submission shows. The AI marks against your description, and reviewers see it when they check a mark.</p><p class="panel-sub rubric-total" id="rubricTotal"></p></div><button type="button" class="secondary-btn" id="addGroup">Add a group</button></div>
   <div id="builder" class="rubric-builder-list"></div>
   <div class="form-actions"><a href="/rubrics" class="secondary-btn">Cancel</a><button class="primary-btn">Save rubric</button></div>
 </form>

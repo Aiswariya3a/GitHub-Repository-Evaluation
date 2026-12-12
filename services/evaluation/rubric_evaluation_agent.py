@@ -41,6 +41,7 @@ Use lowercase keys exactly as specified. The full JSON structure must be:
 
 Rules:
 - When the input says what the instructor wants checked, score ONLY against that description; do not invent other requirements
+- "documents" are the non-code files the student submitted, with text read from them. Use them for anything about a README, report, write-up or other document. An image can't be viewed: you only know it was submitted, its name, folder and size, so don't judge what it shows
 - Be strict but fair — base scores on demonstrated capability
 - If evidence is insufficient, score low and note it in remarks
 - Confidence < 0.5 means the evidence was unclear or contradictory
@@ -86,7 +87,10 @@ class RubricEvaluationAgent(BaseAgent):
         max_score = float(input_data.get("max_score", 1.0))
         evidence = input_data.get("evidence", {})
 
-        # Build user prompt
+        # Build user prompt. The student's documents (already capped by the evidence router)
+        # are kept whole; only the rest of the evidence is shortened when it is too long.
+        evidence = dict(evidence)
+        documents = {k: evidence.pop(k) for k in ("documents", "documents_summary") if k in evidence}
         evidence_str = json.dumps(evidence, indent=2)
         # Smart truncation: keep start (file paths/metadata) and end (delta),
         # remove middle content if evidence exceeds context window limits
@@ -103,6 +107,9 @@ class RubricEvaluationAgent(BaseAgent):
                 criterion_key,
                 MAX_EVIDENCE_CHARS,
             )
+        if documents:
+            evidence_str = ("Documents the student submitted (README, reports, PDFs, slides, images):\n"
+                            + json.dumps(documents, indent=2, ensure_ascii=False) + "\n\nOther evidence:\n" + evidence_str)
 
         what_to_check = (
             f"What the instructor wants checked: {criterion_description}\n"

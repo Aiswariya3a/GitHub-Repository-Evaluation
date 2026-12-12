@@ -16,6 +16,7 @@ class SnapshotBuilder:
         github_metadata: dict,
         delta_result: Optional[dict],
         ingestion_version: str = "1.0",
+        documents: Optional[list[dict]] = None,
     ) -> dict:
         start_time = time.monotonic()
 
@@ -39,7 +40,9 @@ class SnapshotBuilder:
             "issues_count": github_metadata.get("issues_count", 0),
             "issues": github_metadata.get("issues", []),
             "is_public": github_metadata.get("is_public", False),
-            "readme_exists": github_metadata.get("readme_exists", False),
+            # The clone is the source of truth: the GitHub API call can fail or be rate-limited.
+            "readme_exists": bool(github_metadata.get("readme_exists", False)) or any(
+                d.get("kind") == "readme" and "/" not in d.get("path", "") for d in documents or []),
         }
 
         duration_ms = int((time.monotonic() - start_time) * 1000)
@@ -56,6 +59,9 @@ class SnapshotBuilder:
             "github_metadata": gh_metadata,
             "repo_stats": repo_stats,
             "files": files_merged,
+            # Non-code submissions (README, reports, PDFs, slides, images), kept apart from
+            # files[] so they don't change the code metrics.
+            "documents": documents or [],
             "delta": delta_result,
             "ingestion_metadata": ingestion_metadata,
         }

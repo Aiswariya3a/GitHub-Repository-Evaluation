@@ -130,6 +130,12 @@ class IngestionService:
             except Exception as e:
                 error = f"File discovery failed: {e}"
                 status = "partial"
+            documents: list[dict] = []
+            try:
+                from services.ingestion.document_reader import discover_documents
+                documents = discover_documents(clone_path)
+            except Exception as e:
+                logger.warning("Document discovery failed for %s: %s", repo_url, e)
             discover_duration = int((time.monotonic() - discover_start) * 1000)
 
             if not discovered_files:
@@ -194,6 +200,11 @@ class IngestionService:
                 try:
                     base_clone_path = self.github.clone(base_repo_url, "BASE")
                     if base_clone_path:
+                        try:
+                            from services.ingestion.document_reader import mark_starter_documents
+                            mark_starter_documents(documents, base_clone_path)
+                        except Exception as e:
+                            logger.warning("Starter document check failed: %s", e)
                         base_discovered = self.discoverer.discover(base_clone_path)
                         base_parsed: dict[str, dict] = {}
                         for bf in base_discovered:
@@ -247,6 +258,7 @@ class IngestionService:
                 metrics_results=metrics_results,
                 github_metadata=github_metadata,
                 delta_result=delta_result,
+                documents=documents,
             )
             if settings:
                 snapshot["assignment_signals"] = signals

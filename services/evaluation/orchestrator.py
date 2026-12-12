@@ -344,7 +344,8 @@ class EvaluationOrchestrator:
 
             for cat, crit in all_criteria:
                 try:
-                    evidence = route_evidence(snapshot, cat["code"], criterion_key=crit["criterion_key"])
+                    evidence = route_evidence(snapshot, cat["code"], criterion_key=crit["criterion_key"],
+                                              criterion_text=f"{crit['name']} {crit.get('description') or ''}")
                     input_data = {
                         "criterion_key": crit["criterion_key"],
                         "category_code": cat["code"],

@@ -1,15 +1,10 @@
-if (typeof window.dateShort !== 'function') {
-    window.dateShort = function(v) { return v ? new Intl.DateTimeFormat(undefined, {dateStyle:'medium'}).format(new Date(v)) : '\u2014'; };
-}
-if (typeof window.esc !== 'function') {
-    window.esc = function(v) { return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); };
-}
+// Sessions list (/sessions), Home (/) and the shared "New session" dialog.
 
-// --- Dashboard page (session listing) ---
+// --- New session dialog (Home and Sessions) ---
 document.addEventListener('DOMContentLoaded', function() {
     var sessionDialog = document.getElementById('sessionDialog');
-    if (!sessionDialog) return; // Not on dashboard page
-
+    if (!sessionDialog) return;
+    var newSetup = null;
     var sessionName = document.getElementById('sessionName');
     var sessionDescription = document.getElementById('sessionDescription');
     var formError = document.getElementById('formError');
@@ -17,30 +12,93 @@ document.addEventListener('DOMContentLoaded', function() {
 
     window.openSessionDialog = function() {
         document.getElementById('sessionForm').reset();
+        newSetup = window.AssignmentSetup.mount(document.getElementById('newSessionSetup'), 'new');
         if (formError) formError.textContent = '';
         sessionDialog.showModal();
     };
+
+    async function loadRubrics() {
+        var items = await fetch('/api/rubrics').then(function(r) { return r.json(); });
+        sessionRubric.innerHTML = items.map(function(x) {
+            return '<option value="' + x.version_id + '" ' + (x.is_default ? 'selected' : '') + '>' +
+                window.esc(x.name) + ' · v' + x.version + (x.rubric_type === 'System' ? ' (built in)' : '') + '</option>';
+        }).join('');
+    }
+
+    window.duplicateSelectedRubric = async function() {
+        var selected = sessionRubric.options[sessionRubric.selectedIndex];
+        var r = await fetch('/api/rubrics/versions/' + sessionRubric.value + '/duplicate', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: selected.text.split(' · ')[0] + ' (copy)' })
+        });
+        var d = await r.json();
+        if (!r.ok) { window.toast(window.esc(d.error || 'The copy could not be made.'), 'error'); return; }
+        await loadRubrics();
+        sessionRubric.value = d.version_id;
+        window.toast('Editable copy created. You can change it under Rubrics.');
+    };
+
+    document.getElementById('sessionForm').addEventListener('submit', async function(event) {
+        event.preventDefault();
+        var button = event.submitter;
+        button.disabled = true;
+        var response = await fetch('/api/sessions', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: sessionName.value, description: sessionDescription.value, rubric_version_id: sessionRubric.value,
+                settings: newSetup ? newSetup.read() : null })
+        });
+        var data = await response.json();
+        button.disabled = false;
+        if (!response.ok) { formError.textContent = data.error || 'The session could not be created.'; return; }
+        location.href = '/sessions/' + data.id;
+    });
+
+    loadRubrics();
+    // "New session" links elsewhere point here with ?new=1: open the dialog straight away.
+    var params = new URLSearchParams(location.search);
+    if (params.has('new')) {
+        history.replaceState(null, '', location.pathname + location.hash);
+        window.openSessionDialog();
+    }
+});
+
+// --- Sessions list ---
+document.addEventListener('DOMContentLoaded', function() {
+    if (!document.getElementById('activeSessions')) return;
 
     function sessionCard(item) {
         var total = Number(item.repository_count || 0);
         var done = Number(item.evaluated_count || 0);
         var pct = total ? Math.round(done / total * 100) : 0;
-        return '<a class="session-card new-session-card" href="/sessions/' + item.id + '">' +
-            '<div class="card-top"><span class="status-badge session-' + item.status.toLowerCase() + '">' + window.esc(item.status) + '</span>' +
-            '<span class="muted">' + window.dateShort(item.created_at) + '</span>' +
-            '<button class="delete-btn" onclick="event.preventDefault();event.stopPropagation();deleteSession(\'' + item.id + '\',\'' + window.esc(item.name) + '\')" title="Delete session">\u00D7</button></div>' +
-            '<h3>' + window.esc(item.name) + '</h3>' +
-            '<p>' + window.esc(item.description || 'No description') + '</p>' +
-            '<div class="completion"><div><span>' + done + ' of ' + total + ' repositories</span><strong>' + pct + '%</strong></div>' +
-            '<div class="progress-bar"><span style="width:' + pct + '%"></span></div></div>' +
-            '<div class="card-footer"><span>Updated ' + window.dateShort(item.updated_at) + '</span>' +
-            '<span>' + window.esc(item.rubric_name || 'C-trans-Assignment') + '</span></div></a>';
+        var average = item.average_mark == null ? null : Number(item.average_mark);
+        var next = window.sessionNextStep(item);
+        var menuId = 'sessionMenu-' + item.id;
+        var name = window.esc(item.name);
+        return '<article class="session-card new-session-card">' +
+            '<div class="card-top"><span class="status-badge ' + window.statusTone(item.status) + '">' + window.esc(item.status) + '</span>' +
+            '<span class="muted">Created ' + window.dateShort(item.created_at) + '</span>' +
+            '<div class="card-menu"><button type="button" class="icon-btn menu-btn" data-menu aria-haspopup="menu" aria-expanded="false" aria-controls="' + menuId + '" aria-label="More actions for ' + name + '">' + window.dotsIcon + '</button>' +
+            '<div class="menu-list" role="menu" id="' + menuId + '" hidden>' +
+            (done ? '<a role="menuitem" href="/sessions/' + item.id + '/marks.xlsx">Download marks (Excel)</a><a role="menuitem" href="/sessions/' + item.id + '/report">Download PDF report</a>' : '') +
+            '<button type="button" role="menuitem" class="delete-btn is-danger" data-delete-session="' + item.id + '" data-name="' + name + '" aria-label="Delete session ' + name + '">Delete session…</button></div></div></div>' +
+            '<h3><a class="session-card-link" href="/sessions/' + item.id + '">' + name + '</a></h3>' +
+            '<p class="session-card-rubric">Rubric: ' + window.esc(item.rubric_name || 'none') + '</p>' +
+            '<p class="session-card-next ' + next.tone + '">' + next.text + '</p>' +
+            '<dl class="session-card-facts"><div><dt>Evaluated</dt><dd>' + done + ' of ' + total + '</dd></div>' +
+            '<div><dt>Class average</dt><dd>' + (average === null ? '—' : average.toFixed(1) + '<small>/20</small>') + '</dd></div></dl>' +
+            (pct < 100 && total ? '<div class="progress-bar" role="img" aria-label="' + pct + '% evaluated"><span style="width:' + pct + '%"></span></div>' : '') +
+            '<div class="card-footer"><span>Updated ' + window.dateShort(item.updated_at) + '</span></div></article>';
     }
 
+    document.addEventListener('click', function(e) {
+        var b = e.target.closest('[data-delete-session]');
+        if (b) window.deleteSession(b.dataset.deleteSession, b.dataset.name);
+    });
+
     window.deleteSession = async function(id, name) {
-        if (!await window.confirmAction('Delete session "' + name + '" and all its repositories and evaluations? This cannot be undone.', 'Delete session')) return;
+        if (!await window.confirmAction('Its repositories, marks and reviews are deleted too. This can’t be undone.', 'Delete “' + name + '”?')) return;
         var r = await fetch('/api/sessions/' + id, { method: 'DELETE' });
-        if (!r.ok) { var d = await r.json(); window.toast(d.error || 'Failed to delete', 'error'); return; }
+        if (!r.ok) { var d = await r.json().catch(function() { return {}; }); window.toast(window.esc(d.error || 'The session could not be deleted.'), 'error'); return; }
         window.toast('Session deleted');
         loadSessions();
     };
@@ -48,315 +106,243 @@ document.addEventListener('DOMContentLoaded', function() {
     async function loadSessions() {
         try {
             var response = await fetch('/api/sessions');
-            if (!response.ok) throw new Error('Unable to load sessions.');
+            if (!response.ok) throw new Error('Sessions could not be loaded.');
             var items = await response.json();
             var groups = { Active: [], Completed: [] };
-            items.forEach(function(item) {
-                if (item.status === 'Completed') {
-                    groups.Completed.push(item);
-                } else {
-                    groups.Active.push(item);
-                }
-            });
-            for (var status in groups) {
+            items.forEach(function(item) { (item.status === 'Completed' ? groups.Completed : groups.Active).push(item); });
+            Object.keys(groups).forEach(function(status) {
                 var list = groups[status];
-                var countEl = document.getElementById(status.toLowerCase() + 'Count');
-                var sessionsEl = document.getElementById(status.toLowerCase() + 'Sessions');
-                if (countEl) countEl.textContent = list.length;
-                if (sessionsEl) {
-                    sessionsEl.innerHTML = list.length
-                        ? list.map(sessionCard).join('')
-                        : '<div class="empty-card">No ' + status.toLowerCase() + ' sessions</div>';
-                }
-            }
+                document.getElementById(status.toLowerCase() + 'Count').textContent = list.length;
+                document.getElementById(status.toLowerCase() + 'Sessions').innerHTML = list.length
+                    ? list.map(sessionCard).join('')
+                    : '<div class="empty-card">' + (status === 'Active' ? 'No active sessions. Start one with “New session”.' : 'Sessions you mark as completed appear here.') + '</div>';
+            });
             var repos = items.reduce(function(n, x) { return n + Number(x.repository_count || 0); }, 0);
-            var statsEl = document.getElementById('dashboardStats');
-            if (statsEl) {
-                statsEl.innerHTML =
-                    '<article class="metric-card metric-indigo"><p class="metric-label">All sessions</p><p class="metric-value">' + items.length + '</p></article>' +
-                    '<article class="metric-card metric-emerald"><p class="metric-label">Active</p><p class="metric-value">' + groups.Active.length + '</p></article>' +
-                    '<article class="metric-card metric-amber"><p class="metric-label">Completed</p><p class="metric-value">' + groups.Completed.length + '</p></article>' +
-                    '<article class="metric-card"><p class="metric-label">Repositories</p><p class="metric-value">' + repos + '</p></article>';
-            }
+            var waiting = items.reduce(function(n, x) { return n + Number(x.awaiting_review || 0); }, 0);
+            document.getElementById('dashboardStats').innerHTML = items.length
+                ? window.plural(groups.Active.length, 'active session') + ' · ' + groups.Completed.length + ' completed · ' + window.plural(repos, 'repository', 'repositories') +
+                  (waiting ? ' · <a href="/reviews">' + window.plural(waiting, 'mark') + ' to review</a>' : '')
+                : 'No sessions yet. A session is one assignment: create one to start marking.';
         } catch (error) {
             var box = document.getElementById('dashboardError');
-            if (box) { box.hidden = false; box.textContent = error.message; }
+            box.hidden = false; box.textContent = error.message;
         }
     }
-
-    async function loadRubrics() {
-        var items = await fetch('/api/rubrics').then(function(r) { return r.json(); });
-        if (sessionRubric) {
-            sessionRubric.innerHTML = items.map(function(x) {
-                return '<option value="' + x.version_id + '" ' + (x.is_default ? 'selected' : '') + '>' +
-                    window.esc(x.name) + ' \u00B7 v' + x.version + (x.rubric_type === 'System' ? ' (System)' : '') + '</option>';
-            }).join('');
-        }
-    }
-
-    window.duplicateSelectedRubric = async function() {
-        if (!sessionRubric) return;
-        var selected = sessionRubric.options[sessionRubric.selectedIndex];
-        var r = await fetch('/api/rubrics/versions/' + sessionRubric.value + '/duplicate', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name: selected.text.split(' \u00B7 ')[0] + ' Copy' })
-        });
-        var d = await r.json();
-        if (!r.ok) { window.toast(d.error, 'error'); return; }
-        await loadRubrics();
-        sessionRubric.value = d.version_id;
-        window.toast('Editable rubric copy created');
-    };
-
-    var sessionForm = document.getElementById('sessionForm');
-    if (sessionForm) {
-        sessionForm.addEventListener('submit', async function(event) {
-            event.preventDefault();
-            var button = event.submitter;
-            button.disabled = true;
-            var response = await fetch('/api/sessions', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name: sessionName ? sessionName.value : '', description: sessionDescription ? sessionDescription.value : '', rubric_version_id: sessionRubric ? sessionRubric.value : '' })
-            });
-            var data = await response.json();
-            button.disabled = false;
-            if (!response.ok) { if (formError) formError.textContent = data.error || 'Unable to create session.'; return; }
-            location.href = '/sessions/' + data.id;
-        });
-    }
-
     loadSessions();
-    loadRubrics();
 });
 
-// --- Overview page (v3 executive dashboard) ---
+// --- Home: the instructor's to-do list ---
 document.addEventListener('DOMContentLoaded', function() {
-    var healthCard = document.getElementById('healthCard');
-    if (!healthCard) return;
+    var reviewList = document.getElementById('reviewList');
+    if (!reviewList) return;
 
-    function kpiV3(label, value, tone) {
-        return '<div class="kpi-card-v3 ' + tone + '"><div class="k3-val">' + value + '</div><div class="k3-lbl">' + label + '</div></div>';
+    var POLL_MS = 15000;
+    var pollTimer = null;
+    var BANDS = [
+        { key: 'strong', label: 'Strong', range: '16 – 20', tone: 'is-strong' },
+        { key: 'track', label: 'On track', range: '12 – 15.9', tone: 'is-track' },
+        { key: 'review', label: 'Borderline', range: '8 – 11.9', tone: 'is-borderline' },
+        { key: 'low', label: 'At risk', range: 'below 8', tone: 'is-risk' }
+    ];
+    var plural = window.plural;
+
+    function el(id) { return document.getElementById(id); }
+    function repoName(url) {
+        var parts = String(url || '').replace(/\.git$/, '').split('/').filter(Boolean);
+        return parts.length >= 4 ? parts.slice(-2).join('/') : String(url || '');
+    }
+    function pct(v) { return v == null ? null : Math.round(Number(v) * 100); }
+    function ago(v) {
+        if (!v) return '';
+        var s = Math.max(0, (Date.now() - new Date(v).getTime()) / 1000);
+        if (s < 60) return 'just now';
+        if (s < 3600) return Math.floor(s / 60) + ' min ago';
+        if (s < 86400) return plural(Math.floor(s / 3600), 'hour') + ' ago';
+        if (s < 86400 * 7) return plural(Math.floor(s / 86400), 'day') + ' ago';
+        return window.dateShort(v);
+    }
+    function repoHref(x) { return '/sessions/' + x.session_id + '/repositories/' + x.id; }
+    function reviewHref(x) { return repoHref(x) + '?tab=review'; }
+    function chip(text, tone) { return '<span class="db-chip ' + tone + '">' + window.esc(text) + '</span>'; }
+    // Rubric criterion names are sometimes stored as keys ("coding_standards").
+    function criterionLabel(name) {
+        var text = String(name || '').replace(/_/g, ' ').trim();
+        return text ? text.charAt(0).toUpperCase() + text.slice(1).toLowerCase() : 'a criterion';
+    }
+    // One chip per row: why this mark is waiting.
+    function reasonChip(x) {
+        if (x.rubric_mismatch) return chip('Needs re-evaluation', 'is-risk');
+        if (x.review_status === 'in_review') return chip('Review started', 'is-info');
+        if (x.weakest_not_evaluated) return chip('Not scored: ' + criterionLabel(x.weakest_name), 'is-warn');
+        var p = pct(x.weakest_confidence);
+        if (p == null) return '';
+        return chip('AI unsure: ' + criterionLabel(x.weakest_name), p < 60 ? 'is-warn' : 'is-quiet');
+    }
+    function scoreText(v) {
+        return v == null ? '<span class="db-score is-none">No AI mark</span>'
+                         : '<span class="db-score"><strong>' + Number(v).toFixed(1) + '</strong> / 20</span>';
+    }
+    function row(href, title, meta, trail) {
+        return '<li><a class="db-row" href="' + href + '"><span class="db-row-main"><strong>' + title + '</strong>' +
+            '<span>' + meta + '</span></span><span class="db-row-trail">' + trail + '</span></a></li>';
+    }
+    function empty(text, actionHref, actionLabel) {
+        return '<li class="db-empty"><p>' + text + '</p>' +
+            (actionHref ? '<a class="db-link" href="' + actionHref + '">' + actionLabel + '</a>' : '') + '</li>';
+    }
+
+    function renderSummary(d) {
+        var m = d.metrics, waiting = d.review_total, running = Number(m.running_count || 0);
+        var parts = [];
+        if (!m.session_count) parts.push('Create a session to start marking an assignment.');
+        else if (waiting) parts.push(plural(waiting, 'mark') + (waiting === 1 ? ' is' : ' are') + ' waiting for your review.');
+        else parts.push('Nothing is waiting for your review.');
+        if (running) parts.push(plural(running, 'evaluation') + (running === 1 ? ' is' : ' are') + ' running.');
+        el('dbSummary').textContent = parts.join(' ');
+        var how = el('howItWorks');
+        if (how && (!m.session_count || localStorage.getItem('howItWorksHidden') !== '1')) how.hidden = false;
+    }
+
+    function renderReview(d) {
+        var items = d.review_queue || [];
+        el('reviewCount').textContent = d.review_total;
+        reviewList.removeAttribute('aria-busy');
+        el('reviewFoot').hidden = !items.length;
+        if (!items.length) {
+            reviewList.innerHTML = empty('Nothing to review. Marks the AI is unsure about appear here on their own.');
+            return;
+        }
+        el('reviewNext').href = reviewHref(items[0]);
+        reviewList.innerHTML = items.map(function(x) {
+            var meta = window.esc(repoName(x.repo_url)) + ' · ' + window.esc(x.session_name);
+            return row(reviewHref(x), window.esc(x.roll_number), meta, scoreText(x.normalized_to_20) + reasonChip(x));
+        }).join('');
+        if (d.review_total > items.length) {
+            reviewList.innerHTML += '<li class="db-more"><a href="/reviews">' + plural(d.review_total - items.length, 'more mark') + ' to review</a></li>';
+        }
+    }
+
+    function renderProgress(d) {
+        var m = d.metrics, dist = d.score_distribution || {};
+        var total = Number(m.repository_count || 0), done = Number(m.evaluated_count || 0);
+        var running = Number(m.running_count || 0), failed = Number(m.failed_count || 0);
+        var notYet = Math.max(0, total - done - running - failed);
+        var scored = Number(m.scored_count || 0), imported = Number(dist.unscored || 0);
+        var facts = [
+            ['Students', total],
+            ['Marked by the AI', scored],
+        ];
+        if (imported) facts.push(['Imported, no AI mark', imported]);
+        if (notYet) facts.push(['Not evaluated yet', notYet]);
+        if (running) facts.push(['Evaluating now', running]);
+        if (failed) facts.push(['Failed', failed]);
+        facts.push(['Class average', scored ? Number(m.average_health).toFixed(1) + ' / 20' : '—']);
+        el('progressFacts').innerHTML = facts.map(function(f) {
+            return '<div><dt>' + f[0] + '</dt><dd' + (f[0] === 'Failed' ? ' class="is-risk"' : '') + '>' + f[1] + '</dd></div>';
+        }).join('');
+        el('scoreBands').innerHTML = scored ? BANDS.map(function(b) {
+            var n = Number(dist[b.key] || 0);
+            return '<li class="' + b.tone + '"><span class="db-band-label">' + b.label + ' <span>' + b.range + '</span></span>' +
+                '<span class="db-band-bar" aria-hidden="true"><i style="width:' + (n / scored * 100) + '%"></i></span><strong>' + n + '</strong></li>';
+        }).join('') : '<li class="db-empty"><p>No AI marks yet.</p></li>';
+        el('importedNote').hidden = !imported;
+        el('importedNote').textContent = imported ? plural(imported, 'student') + ' imported from older reports ' + (imported === 1 ? 'has' : 'have') + ' no AI mark and ' + (imported === 1 ? 'is' : 'are') + ' left out of the bands and the average.' : '';
+    }
+
+    function renderSimilarity(d) {
+        var items = d.similarity_alerts || [];
+        el('similarityCard').hidden = !items.length;
+        if (!items.length) return;
+        el('similarityCount').textContent = d.similarity_total;
+        el('similarityList').innerHTML = items.map(function(x) {
+            return row('/sessions/' + x.session_id, window.esc(x.roll1) + ' and ' + window.esc(x.roll2),
+                window.esc(x.session_name), chip(pct(x.similarity) + '% alike', 'is-warn'));
+        }).join('');
+    }
+
+    function attentionTrail(x) {
+        if (x.evaluation_status === 'Failed') return chip('Failed', 'is-risk');
+        if (x.evaluation_status === 'Evaluating') return chip('Evaluating · ' + Number(x.progress_pct || 0) + '%', 'is-info');
+        if (x.rubric_mismatch) return chip('Needs re-evaluation', 'is-risk');
+        return scoreText(x.normalized_to_20) + chip(plural(Number(x.unevaluated_count || 0), 'criterion', 'criteria') + ' not scored', 'is-warn');
+    }
+
+    function renderAttention(d) {
+        var items = d.attention || [];
+        el('attentionCount').textContent = d.attention_total;
+        el('attentionList').innerHTML = items.length ? items.map(function(x) {
+            var meta = window.esc(repoName(x.repo_url)) + ' · ' + window.esc(x.session_name) + ' · ' + ago(x.updated_at);
+            var href = x.evaluation_status === 'Completed' ? reviewHref(x) : repoHref(x);
+            return row(href, window.esc(x.roll_number), meta, attentionTrail(x));
+        }).join('') : empty('All clear: nothing failed, nothing is running, and every mark covers the whole rubric.');
+        if (d.attention_total > items.length) {
+            el('attentionList').innerHTML += '<li class="db-more">' + plural(d.attention_total - items.length, 'more repository', 'more repositories') + '</li>';
+        }
+    }
+
+    function renderSessions(d) {
+        var items = d.sessions || [];
+        if (!items.length) {
+            el('recentSessions').innerHTML = '<ul class="db-list">' + empty('No sessions yet. A session is one assignment marked against one rubric.') + '</ul>';
+            return;
+        }
+        el('recentSessions').innerHTML = '<table class="db-table stack-table"><thead><tr><th scope="col">Session</th>' +
+            '<th scope="col">Evaluated</th><th scope="col">Status</th><th scope="col">Next step</th></tr></thead><tbody>' +
+            items.map(function(s) {
+                var p = s.repository_count ? Math.round(s.evaluated_count / s.repository_count * 100) : 0;
+                var next = window.sessionNextStep(s);
+                return '<tr><th scope="row" data-label="Session"><a href="/sessions/' + s.id + '">' + window.esc(s.name) + '</a><span class="db-sub">' + window.esc(s.rubric_name || '') + '</span></th>' +
+                    '<td data-label="Evaluated"><span class="db-progress-cell"><span class="db-band-bar" aria-hidden="true"><i style="width:' + p + '%"></i></span>' +
+                    s.evaluated_count + ' of ' + s.repository_count + '</span></td>' +
+                    '<td data-label="Status">' + window.esc(s.status) + '</td><td data-label="Next step"><span class="next-step ' + next.tone + '">' + next.text + '</span></td></tr>';
+            }).join('') + '</tbody></table>';
+    }
+
+    async function loadModelStatus() {
+        var box = el('modelStatus');
+        try {
+            var d = await (await fetch('/api/system/model')).json();
+            box.innerHTML = d.ready
+                ? '<span class="db-state-mark is-ok" aria-hidden="true"></span>The AI is ready to evaluate.'
+                : '<span class="db-state-mark is-risk" aria-hidden="true"></span>The AI can’t be reached, so new evaluations will fail. Ask your admin to start it.';
+        } catch (_) {
+            box.innerHTML = '<span class="db-state-mark is-idle" aria-hidden="true"></span>Couldn’t check whether the AI is ready.';
+        }
     }
 
     async function loadDashboard() {
+        var refresh = el('dbRefresh');
+        refresh.disabled = true;
         try {
             var r = await fetch('/api/dashboard');
-            var d = await r.json();
-            if (!r.ok) throw new Error(d.error || 'Dashboard unavailable');
-            var m = d.metrics;
-            var dist = d.score_distribution || {};
-            var dt = Object.values(dist).reduce(function(a, b) { return a + Number(b); }, 0) || 1;
-            var health = Number(m.average_health || 0);
-            var pTotal = Number(m.repository_count || 0);
-            var pDone = Number(m.evaluated_count || 0);
-            var pRun = Number(m.running_count || 0);
-            var pRem = Math.max(0, pTotal - pDone - pRun);
-
-            // 1. KPI row (4 simple cards)
-            var kpiEl = document.getElementById('dashboardKpis');
-            if (kpiEl) {
-                kpiEl.innerHTML =
-                    kpiV3(m.session_count + '<span class="k3-unit"> sessions</span>', 'Evaluation Sessions', 'violet') +
-                    kpiV3(pDone + '<span class="k3-unit"> of ' + pTotal + '</span>', 'Repositories Evaluated', 'green') +
-                    kpiV3(health.toFixed(1) + '<span class="k3-unit"> / 20</span>', 'Average Score', 'amber') +
-                    kpiV3(pRem + '<span class="k3-unit"> pending</span>', 'Pending Evaluations', 'blue');
-            }
-
-            // 2. Project Health — simple status summary
-            var avgVal = document.getElementById('avgScoreValue');
-            if (avgVal) avgVal.innerHTML = health.toFixed(1) + ' <span class="hps-unit">/ 20</span>';
-            var evVal = document.getElementById('evaluatedValue');
-            if (evVal) evVal.innerHTML = pDone + ' <span class="hps-unit">/ ' + pTotal + '</span>';
-            var pvVal = document.getElementById('pendingValue');
-            if (pvVal) pvVal.textContent = d.pending_reviews || 0;
-            var avVal = document.getElementById('attentionValue');
-            if (avVal) avVal.textContent = (dist.review || 0) + (dist.low || 0) + ' repos';
-
-            var statusBadge = document.getElementById('statusBadge');
-            if (statusBadge) {
-                var badgeCls = health >= 14 ? 'sb-green' : health >= 10 ? 'sb-yellow' : health >= 6 ? 'sb-orange' : 'sb-red';
-                var badgeLabel = health >= 14 ? 'Good' : health >= 10 ? 'Fair' : health >= 6 ? 'Needs Work' : 'Critical';
-                statusBadge.className = 'hps-badge ' + badgeCls;
-                statusBadge.textContent = badgeLabel;
-            }
-
-            var repoStatusList = document.getElementById('repoStatusList');
-            if (repoStatusList) {
-                repoStatusList.innerHTML =
-                    '<div class="hps-sr"><span class="hps-sr-dot dot-green"></span><span class="hps-sr-lbl">Strong</span><span class="hps-sr-val">' + (dist.strong || 0) + ' repos</span></div>' +
-                    '<div class="hps-sr"><span class="hps-sr-dot dot-yellow"></span><span class="hps-sr-lbl">On Track</span><span class="hps-sr-val">' + (dist.track || 0) + ' repos</span></div>' +
-                    '<div class="hps-sr"><span class="hps-sr-dot dot-orange"></span><span class="hps-sr-lbl">Needs Review</span><span class="hps-sr-val">' + (dist.review || 0) + ' repos</span></div>' +
-                    '<div class="hps-sr"><span class="hps-sr-dot dot-red"></span><span class="hps-sr-lbl">Needs Attention</span><span class="hps-sr-val">' + (dist.low || 0) + ' repos</span></div>';
-            }
-
-            // 3. Activity feed with status badges
-            var recentActivity = document.getElementById('recentActivity');
-            if (recentActivity) {
-                var items = d.recent_activity || [];
-                var acCnt = document.getElementById('activityCount');
-                if (acCnt) acCnt.textContent = items.length;
-                if (items.length === 0) {
-                    recentActivity.innerHTML = '<div class="empty-sm" style="justify-content:center;padding:20px;border:0">No recent activity</div>';
-                } else {
-                    recentActivity.innerHTML = items.slice(0, 8).map(function(x) {
-                        var isDone = x.score != null;
-                        var cls = isDone ? 'ab-green' : 'ab-yellow';
-                        var label = isDone ? 'Completed' : 'In progress';
-                        var reviewBadge = x.needs_review
-                            ? '<span class="review-badge-sm pending" title="Needs review">!</span>'
-                            : x.has_review
-                            ? '<span class="review-badge-sm reviewed" title="Reviewed">&#x2713;</span>'
-                            : '';
-                        return '<a class="av3-row" href="/sessions/' + x.session_id + '/repositories/' + x.id + '"><span class="av3-av">' + window.esc(x.roll_number).slice(-2) + '</span><div class="av3-body"><strong>' + window.esc(x.roll_number) + '</strong><span>' + window.esc(x.session_name) + '</span></div>' + reviewBadge + '<span class="av3-badge ' + cls + '">' + label + '</span></a>';
-                    }).join('');
-                    if (items.length > 8) {
-                        recentActivity.innerHTML += '<a class="av3-more" href="/sessions">View all ' + items.length + ' &rarr;</a>';
-                    }
-                }
-            }
-
-            // 4. Running bar
-            var runBar = document.getElementById('runningBar');
-            if (runBar) {
-                runBar.hidden = false;
-                runBar.innerHTML = pRun > 0
-                    ? '<span class="rb3-dot"></span><strong>' + pRun + '</strong> evaluation' + (pRun > 1 ? 's' : '') + ' running'
-                    : '<span class="rb3-off"></span> No evaluations running';
-            }
-
-            // 5. Repository Summary (was Portfolio / Tech)
-            var techEl = document.getElementById('technologyBreakdown');
-            var techCard = document.getElementById('techCard');
-            var portfolioCard = document.getElementById('portfolioCard');
-            var portfolioEl = document.getElementById('portfolioBreakdown');
-            if (techEl && techCard && portfolioCard && portfolioEl) {
-                var techData = d.technologies || [];
-                if (techData.length) {
-                    techCard.hidden = false;
-                    portfolioCard.hidden = true;
-                    var maxT = Math.max.apply(null, techData.map(function(x) { return x.count || 1; }));
-                    techEl.innerHTML = techData.map(function(t) {
-                        return '<div class="tb3-row"><span>' + window.esc(t.language || t.name || t) + '</span><i style="width:' + Math.min(100, (t.count || 0) / maxT * 100) + '%"></i><strong>' + (t.count || 0) + '</strong></div>';
-                    }).join('');
-                } else {
-                    techCard.hidden = true;
-                    portfolioCard.hidden = false;
-                    portfolioEl.innerHTML =
-                        '<div class="pv3-grid"><div><span>Total repos</span><strong>' + pTotal + '</strong></div><div><span>Evaluated</span><strong>' + pDone + '</strong></div><div><span>Pending</span><strong>' + pRem + '</strong></div><div><span>Avg score</span><strong>' + health.toFixed(1) + '</strong></div></div>';
-                }
-            }
-
-            // 6. Repository Analytics — simplified, no donut
-            var raBody = document.getElementById('repoAnalytics');
-            if (raBody) {
-                raBody.innerHTML =
-                    '<div class="ra3-stat"><span>Total repositories</span><strong>' + pTotal + '</strong></div>' +
-                    '<div class="ra3-stat"><span>Evaluated</span><strong>' + pDone + '</strong></div>' +
-                    '<div class="ra3-stat"><span>Pending</span><strong>' + pRem + '</strong></div>' +
-                    '<div class="ra3-stat"><span>Average score</span><strong>' + health.toFixed(1) + '</strong></div>' +
-                    '<div class="ra3-stat"><span>Running</span><strong>' + pRun + '</strong></div>';
-            }
-
-            // 7. Leaderboard (keep top performers)
-            var leaderboard = document.getElementById('leaderboard');
-            if (leaderboard) {
-                var mc = ['#f59e0b', '#94a3b8', '#cd7f32'];
-                leaderboard.innerHTML = (d.leaderboard || []).slice(0, 5).map(function(x, i) {
-                    var rn = i < 3 ? '<span class="lr3-medal" style="color:' + mc[i] + '">' + ['&#x1F947;', '&#x1F948;', '&#x1F949;'][i] + '</span>' : '<span class="lr3-num">' + (i + 1) + '</span>';
-                    var rb = x.needs_review
-                        ? '<span class="review-badge-sm pending" title="Needs review">!</span>'
-                        : x.has_review
-                        ? '<span class="review-badge-sm reviewed" title="Reviewed">&#x2713;</span>'
-                        : '';
-                    return '<a class="lr3-row" href="/sessions/' + x.session_id + '/repositories/' + x.id + '">' + rn + '<div class="lr3-body"><strong>' + window.esc(x.roll_number) + '</strong><span>' + window.esc(x.session_name) + '</span></div>' + rb + '<span class="lr3-pill">' + Number(x.normalized_to_20 || 0).toFixed(1) + '</span></a>';
-                }).join('') || '<div class="empty-sm">No data</div>';
-            }
-
-            // 8. Recent Sessions
-            var rsEl = document.getElementById('recentSessions');
-            if (rsEl) {
-                try {
-                    var sr = await fetch('/api/sessions');
-                    var sessions = await sr.json();
-                    if (sr.ok && sessions.length) {
-                        rsEl.innerHTML = sessions.slice(0, 5).map(function(s) {
-                            var pct = s.repository_count ? Math.round(s.evaluated_count / s.repository_count * 100) : 0;
-                            return '<a class="rs3-row" href="/sessions/' + s.id + '"><span class="rs3-dot ' + s.status.toLowerCase() + '"></span><div class="rs3-body"><strong>' + window.esc(s.name) + '</strong><span>' + window.esc(s.description || '') + '</span></div><span class="rs3-stat"><strong>' + s.evaluated_count + '</strong>/' + s.repository_count + '</span><div class="rs3-bar"><i style="width:' + pct + '%"></i></div></a>';
-                        }).join('');
-                    } else {
-                        rsEl.innerHTML = '<div class="empty-sm">No sessions yet</div>';
-                    }
-                } catch (_) { rsEl.innerHTML = ''; }
-            }
+            var d = await r.json().catch(function() { return {}; });
+            if (!r.ok) throw new Error(d.error || ('the server answered ' + r.status));
+            el('dashboardError').hidden = true;
+            renderSummary(d);
+            renderReview(d);
+            renderProgress(d);
+            renderSimilarity(d);
+            renderAttention(d);
+            renderSessions(d);
+            el('dbUpdated').textContent = 'Updated ' + new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(new Date());
+            clearTimeout(pollTimer);
+            if (Number(d.metrics.running_count || 0) > 0) pollTimer = setTimeout(loadDashboard, POLL_MS);
         } catch (e) {
-            var err = document.getElementById('dashboardError');
-            if (err) { err.hidden = false; err.textContent = e.message; }
+            el('dashboardErrorText').textContent = 'Home couldn’t load (' + e.message + '). Your data is safe. Check that the server is running, then try again.';
+            el('dashboardError').hidden = false;
+            el('dbSummary').textContent = 'Nothing to show until the server answers.';
+        } finally {
+            refresh.disabled = false;
         }
     }
-    loadDashboard();
-});
 
-// --- Analytics page ---
-document.addEventListener('DOMContentLoaded', function() {
-    var analyticsStats = document.getElementById('analyticsStats');
-    if (!analyticsStats) return; // Not on analytics page
-
-    Promise.all([
-        fetch('/api/dashboard').then(function(r) { return r.json(); }),
-        fetch('/api/sessions').then(function(r) { return r.json(); })
-    ]).then(function(results) {
-        // Clear error on success
-        var errEl = document.getElementById('analyticsError');
-        if (errEl) errEl.hidden = true;
-        var d = results[0], s = results[1];
-        var m = d.metrics;
-
-        // KPI stats
-        analyticsStats.innerHTML =
-            '<article class="metric-card"><p class="metric-label">Analyzed</p><p class="metric-value">' + m.evaluated_count + '</p></article>' +
-            '<article class="metric-card"><p class="metric-label">Average health</p><p class="metric-value">' + Number(m.average_health || 0).toFixed(1) + '/20</p></article>' +
-            '<article class="metric-card"><p class="metric-label">Running</p><p class="metric-value">' + m.running_count + '</p></article>';
-
-        // Score distribution
-        var dist = d.score_distribution || {};
-        var distContainer = document.getElementById('scoreDistribution');
-        if (distContainer) {
-            var distTotal = Object.values(dist).reduce(function(a, b) { return a + Number(b); }, 0) || 1;
-            distContainer.innerHTML = [
-                { label: 'Strong (16-20)', key: 'strong', color: '#10b981' },
-                { label: 'On track (12-15)', key: 'track', color: '#6366f1' },
-                { label: 'Needs review (8-11)', key: 'review', color: '#f59e0b' },
-                { label: 'Needs attention (0-7)', key: 'low', color: '#ef4444' }
-            ].map(function(item) {
-                var count = Number(dist[item.key] || 0);
-                var pct = count / distTotal * 100;
-                return '<div><span>' + item.label + '</span><div class="distribution-bar"><i style="width:' + pct + '%;background:' + item.color + '"></i></div><strong>' + count + '</strong></div>';
-            }).join('');
-        }
-
-        // Session comparison
-        var compContainer = document.getElementById('sessionComparison');
-        if (compContainer && s.length) {
-            compContainer.innerHTML = '<table><thead><tr><th>Session</th><th>Status</th><th>Evaluated</th><th>Total</th><th>Completion</th></tr></thead><tbody>' +
-                s.map(function(x) {
-                    var pct = x.repository_count ? Math.round(x.evaluated_count / x.repository_count * 100) : 0;
-                    return '<tr><td><strong>' + window.esc(x.name) + '</strong></td>' +
-                        '<td><span class="status-badge session-' + x.status.toLowerCase() + '">' + window.esc(x.status) + '</span></td>' +
-                        '<td>' + x.evaluated_count + '</td><td>' + x.repository_count + '</td>' +
-                        '<td><div class="progress-bar"><span style="width:' + pct + '%"></span></div><span class="muted">' + pct + '%</span></td></tr>';
-                }).join('') + '</tbody></table>';
-        }
-
-        // Session completion bars (existing functionality)
-        var completionEl = document.getElementById('completionAnalytics');
-        if (completionEl) {
-            completionEl.innerHTML = s.map(function(x) {
-                var pct = x.repository_count ? Math.round(x.evaluated_count / x.repository_count * 100) : 0;
-                return '<div><span>' + window.esc(x.name) + '</span><div class="distribution-bar"><i style="width:' + pct + '%"></i></div><strong>' + pct + '%</strong></div>';
-            }).join('') || '<p class="empty-state">No sessions available.</p>';
-        }
-    }).catch(function(err) {
-        var errEl = document.getElementById('analyticsError');
-        if (errEl) { errEl.hidden = false; errEl.textContent = 'Failed to load analytics: ' + err.message; }
+    var howClose = el('howClose');
+    if (howClose) howClose.addEventListener('click', function() {
+        el('howItWorks').hidden = true;
+        localStorage.setItem('howItWorksHidden', '1');
     });
+    el('dbRefresh').addEventListener('click', loadDashboard);
+    el('dbRetry').addEventListener('click', loadDashboard);
+    loadDashboard();
+    loadModelStatus();
 });

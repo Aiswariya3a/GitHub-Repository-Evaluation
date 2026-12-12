@@ -1,17 +1,17 @@
 {% extends "base.html" %}{% block content %}
-<header class="page-heading dashboard-heading">
-  <div><p class="eyebrow">Evaluation workspace</p><h1>Evaluation Sessions</h1><p class="hero-copy">Create, resume, and review durable PostgreSQL-backed evaluation workspaces.</p></div>
-  <button class="primary-btn" type="button" onclick="openSessionDialog()">+ New Session</button>
+<header class="page-heading">
+  <div><h1>Sessions</h1><p class="hero-copy">A session is one assignment: the students’ GitHub repositories, marked against one rubric.</p></div>
+  <button class="primary-btn" type="button" onclick="openSessionDialog()">New session</button>
 </header>
 
-<section class="stats-grid dashboard-stats" id="dashboardStats"><article class="metric-card"><p class="metric-label">Loading sessions…</p></article></section>
+<p class="sessions-summary" id="dashboardStats" aria-live="polite">Loading sessions…</p>
 <div id="dashboardError" class="api-error" hidden></div>
 <section class="session-groups">
-  <div class="session-group"><div class="section-title"><span class="status-dot active-dot"></span><h2>Active Sessions</h2><span class="count-pill" id="activeCount">0</span></div><div class="session-card-grid" id="activeSessions"></div></div>
-  <div class="session-group"><div class="section-title"><span class="status-dot completed-dot"></span><h2>Completed Sessions</h2><span class="count-pill" id="completedCount">0</span></div><div class="session-card-grid" id="completedSessions"></div></div>
+  <div class="session-group"><div class="section-title"><span class="status-dot active-dot"></span><h2>Active sessions</h2><span class="count-pill" id="activeCount">0</span></div><div class="session-card-grid" id="activeSessions"></div></div>
+  <div class="session-group"><div class="section-title"><span class="status-dot completed-dot"></span><h2>Completed sessions</h2><span class="count-pill" id="completedCount">0</span></div><div class="session-card-grid" id="completedSessions"></div></div>
 </section>
 
-<dialog id="sessionDialog" class="app-dialog"><form id="sessionForm" class="input-form"><div class="dialog-heading"><div><p class="eyebrow">New workspace</p><h2>Create Evaluation Session</h2></div><button class="icon-btn" type="button" onclick="sessionDialog.close()">×</button></div><label for="sessionName">Session name</label><input id="sessionName" required placeholder="Semester 5 · Batch A"><label for="sessionDescription">Description <span class="muted">optional</span></label><textarea id="sessionDescription" rows="3" placeholder="Add context for this evaluation batch"></textarea><label for="sessionRubric">Evaluation rubric</label><select id="sessionRubric" class="form-select" required><option>Loading rubrics…</option></select><div class="rubric-selection-actions"><button type="button" class="table-btn" onclick="duplicateSelectedRubric()">Duplicate selected</button><a class="table-btn" href="/rubrics/new">Create from scratch</a></div><p id="formError" class="row-error"></p><div class="dialog-actions"><button class="secondary-btn" type="button" onclick="sessionDialog.close()">Cancel</button><button class="primary-btn" type="submit">Create Session</button></div></form></dialog>
+{% include "_session_dialog.html" %}
 
 <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
 {% endblock %}

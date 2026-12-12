@@ -17,7 +17,11 @@ EXTENSIONS_CONFIG = PROJECT_ROOT / "config" / "extensions.json"
 
 def data_dir() -> Path:
     value = os.getenv("DATA_DIR", "").strip()
-    return Path(value).expanduser().resolve() if value else PROJECT_ROOT
+    if not value:
+        return PROJECT_ROOT
+    path = Path(value).expanduser()
+    # A relative DATA_DIR (e.g. "data") is relative to the project, not to wherever the app was started from.
+    return (path if path.is_absolute() else PROJECT_ROOT / path).resolve()
 
 
 def repos_dir() -> Path:

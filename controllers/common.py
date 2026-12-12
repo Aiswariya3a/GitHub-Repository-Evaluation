@@ -23,12 +23,15 @@ def enforce_access():
         return None
     if not current_user.is_authenticated:
         return current_app.login_manager.unauthorized()
-    session_id = (request.view_args or {}).get("session_id")
+    args = request.view_args or {}
+    for key in ("session_id", "repository_id"):
+        if key in args:
+            try:
+                uuid.UUID(str(args[key]))
+            except ValueError:
+                abort(404)
+    session_id = args.get("session_id")
     if session_id:
-        try:
-            uuid.UUID(str(session_id))
-        except ValueError:
-            abort(404)
         sessions = services().sessions
         if not sessions.can_access(session_id, current_user.id, current_user.is_admin()):
             abort(404 if sessions.get_session(session_id) is None else 403)
@@ -42,8 +45,15 @@ def parse_evaluation(payload):
     final = (payload or {}).get("final", {}) or {}
     total = float(final.get("total_score") or final.get("total_out_of_80", 0) or 0)
     normalized = float(final.get("normalized_to_20", total / 4) or 0)
-    label = "Strong" if normalized >= 16 else "On track" if normalized >= 12 else "Needs review" if normalized >= 8 else "Needs attention"
+    label = mark_band(normalized)
     return total, round(normalized, 2), str(final.get("overall_remarks", "Evaluation completed.")), label
+
+
+def mark_band(mark):
+    """The band shown for an AI mark out of 20; None means there is no AI score."""
+    if mark is None:
+        return "No AI score"
+    return "Strong" if mark >= 16 else "On track" if mark >= 12 else "Borderline" if mark >= 8 else "At risk"
 
 
 def _batch_commit_counts(repository_ids):
@@ -66,8 +76,15 @@ def _batch_commit_counts(repository_ids):
         return {}
 
 
+def evaluation_of(row):
+    return ((row.get("evaluation_data") or {}).get("evaluation")) or {}
+
+
 def session_context(session_id):
     container = services(); session = container.sessions.get_session(session_id)
+    if session:
+        from services.assignment_settings import summary
+        session = {**session, "setup": summary(session.get("settings") or {})}
     if not session: abort(404)
     if not container.sessions.can_access(session_id, current_user.id, current_user.is_admin()):
         abort(403)
@@ -98,33 +115,24 @@ def session_context(session_id):
         rid = str(row.get("id", ""))
         if rid in ingestion_commits and ingestion_commits[rid] > (row.get("commit_count") or 0):
             row["commit_count"] = ingestion_commits[rid]
-    # Fetch evaluation results, review flags, override status
-    try:
-        for row in rows:
-            rid = str(row.get("id", ""))
-            if rid:
-                eval_result = container.repositories.evaluations.get_evaluation_result(rid, session_id)
-                row["needs_review"] = container.reviews.needs_review(rid, session_id)
-                row["has_review"] = container.reviews.has_review_override(rid, session_id)
-                if eval_result:
-                    row["normalized"] = float(eval_result.get("normalized_to_20") or 0)
-                    row["score"] = float(eval_result.get("total_score") or 0)
-                    reviewed = row["has_review"] or not row["needs_review"]
-                    row["has_low_confidence"] = bool(eval_result.get("low_confidence_criteria")) and not reviewed
-                    if row["status"] == "Completed":
-                        nrm = row["normalized"]
-                        row["display_status"] = "Strong" if nrm >= 16 else "On track" if nrm >= 12 else "Needs review" if nrm >= 8 else "Needs attention"
-                else:
-                    row["has_low_confidence"] = False
-            else:
-                row["has_low_confidence"] = False
-                row["needs_review"] = False
-                row["has_review"] = False
-    except Exception:
-        for row in rows:
-            row["has_low_confidence"] = False
-            row["needs_review"] = False
-            row["has_review"] = False
+    # One source for each repository's mark and review state: the stored AI result and the review queue.
+    states = container.repositories.repository.review_states(session_id)
+    for row in rows:
+        st = states.get(str(row.get("id", ""))) or {}
+        mark = st.get("mark")
+        row["normalized"] = mark  # None: no AI score (not evaluated yet, or an imported record)
+        row["score"] = st.get("points")
+        row["max_points"] = st.get("max_points")
+        row["review_status"] = st.get("review_status")
+        row["needs_review"] = st.get("review_status") in ("pending", "in_review")
+        row["has_review"] = st.get("review_status") == "reviewed"
+        row["rubric_mismatch"] = bool(st.get("rubric_mismatch"))
+        row["unevaluated_count"] = int(st.get("unevaluated_count") or 0)
+        row["low_confidence_count"] = int(st.get("low_confidence_count") or 0)
+        row["has_low_confidence"] = row["low_confidence_count"] > 0 and row["needs_review"]
+        row["assignment_checks"] = (evaluation_of(row) or {}).get("assignment_checks") or []
+        if row["status"] == "Completed":
+            row["display_status"] = mark_band(mark)
     # Fetch plagiarism data for the session
     plagiarism = []
     try:
@@ -132,7 +140,13 @@ def session_context(session_id):
     except Exception:
         pass
     completed = [row for row in rows if row["status"] == "Completed"]
-    average = sum(row["normalized"] for row in completed) / len(completed) if completed else 0
+    scored = [row["normalized"] for row in rows if row["normalized"] is not None]
+    queued = [row for row in rows if row["review_status"]]
+    pending = sum(row["status"] in {"Pending", "Failed"} for row in rows)
+    awaiting = sum(row["needs_review"] for row in rows)
     return session, rows, {"total": len(rows), "completed": len(completed),
-        "pending": sum(row["status"] in {"Pending", "Failed"} for row in rows), "average": round(average, 1),
+        "pending": pending, "failed": sum(row["status"] == "Failed" for row in rows),
+        "awaiting_review": awaiting, "needs_action": pending + awaiting,
+        "queued": len(queued), "reviewed": sum(row["has_review"] for row in rows),
+        "scored": len(scored), "average": round(sum(scored) / len(scored), 1) if scored else None,
         "public": sum(row["public"] for row in completed), "readme": sum(row["readme"] for row in completed)}, plagiarism

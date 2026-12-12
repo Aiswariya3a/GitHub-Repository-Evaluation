@@ -127,6 +127,56 @@ class GitHubService:
             return None
         return path
 
+    def _git(self, path, *args):
+        result = subprocess.run(["git", "-C", path, *args], capture_output=True, text=True,
+                                encoding="utf-8", errors="replace")
+        return result.stdout.strip() if result.returncode == 0 else None
+
+    def clone_for_assignment(self, url, roll, branch=None, deadline=None):
+        """Clone the submission as the assignment defines it.
+
+        branch: clone this branch instead of the default (falls back to the default if missing).
+        deadline: aware datetime; check out the last commit at or before it.
+        Returns (path, info) where info records what was evaluated, for the assignment checks.
+        History is fetched without file contents (--filter=blob:none) so commits can be inspected cheaply.
+        """
+        import hashlib
+        from services.assignment_settings import AI_TRAILER
+        url = self.clean_url(url)
+        key = hashlib.sha1(f"{branch}|{deadline}".encode()).hexdigest()[:8]
+        path = os.path.join(self.clone_dir, f"{self.sanitize_name(roll, url)}__{key}")
+        if os.path.exists(path):
+            force_rmtree(path)  # always fresh: the branch or the deadline decides which commit is graded
+        os.makedirs(self.clone_dir, exist_ok=True)
+        info = {"branch_missing": False}
+        base = ["git", "clone", "--filter=blob:none", "--quiet"]
+        ok = False
+        if branch:
+            ok = subprocess.run(base + ["--branch", branch, "--single-branch", url, path],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+            if not ok:
+                info["branch_missing"] = True
+                if os.path.exists(path): force_rmtree(path)
+        if not ok and subprocess.run(base + [url, path], stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL).returncode != 0:
+            return None, info
+        rev = "HEAD"
+        if deadline:
+            stamp = deadline.isoformat()
+            info["deadline"] = stamp
+            info["late_commits"] = int(self._git(path, "rev-list", "--count", f"--after={stamp}", "HEAD") or 0)
+            before = self._git(path, "rev-list", "-1", f"--before={stamp}", "HEAD")
+            if before:
+                self._git(path, "-c", "advice.detachedHead=false", "checkout", "--quiet", before)
+                rev = before
+            else:
+                info["no_commit_before_deadline"] = True
+        info["evaluated_commit"] = self._git(path, "rev-parse", rev) or ""
+        info["commits_evaluated"] = int(self._git(path, "rev-list", "--count", rev) or 0)
+        messages = (self._git(path, "log", "--format=%B%x00", rev) or "").split("\x00")
+        info["ai_coauthored_commits"] = sum(1 for m in messages if AI_TRAILER.search(m))
+        return path, info
+
     def commit_count(self, repo_url):
         try:
             repo_path = self.clean_url(repo_url).split("github.com/")[1]
@@ -192,6 +242,7 @@ class GitHubService:
                             "contributions": item.get("contributions", 0),
                             "html_url": item.get("html_url", ""),
                             "avatar_url": item.get("avatar_url", ""),
+                            "type": item.get("type", "User"),
                         })
                 link_header = resp.headers.get("Link", "")
                 if 'rel="next"' in link_header:

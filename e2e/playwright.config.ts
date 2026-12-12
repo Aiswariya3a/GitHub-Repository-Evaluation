@@ -16,6 +16,7 @@ export default defineConfig({
     storageState: STORAGE_STATE,
   },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    // E2E_CHANNEL=chrome (or msedge) runs on an installed browser instead of a downloaded one.
+    { name: 'chromium', use: { ...devices['Desktop Chrome'], ...(process.env.E2E_CHANNEL ? { channel: process.env.E2E_CHANNEL } : {}) } },
   ],
 });

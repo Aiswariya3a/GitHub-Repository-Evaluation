@@ -1,3 +1,4 @@
+from services import assignment_settings
 from repositories import SessionRepository
 
 
@@ -11,13 +12,18 @@ class SessionService:
         self.repository = repository or SessionRepository()
         self.default_rubric_version_id=default_rubric_version_id
 
-    def create_session(self, name, description="", rubric_version_id=None, created_by=None):
+    def create_session(self, name, description="", rubric_version_id=None, created_by=None, settings=None):
         name = str(name).strip()
         if not name:
             raise ValueError("Session name is required.")
         version_id=rubric_version_id or self.default_rubric_version_id
         if not version_id: raise ValueError("A rubric is required for every session.")
-        return self.repository.create(name, str(description).strip(), version_id, created_by)
+        return self.repository.create(name, str(description).strip(), version_id, created_by,
+                                      assignment_settings.normalize(settings))
+
+    def update_settings(self, session_id, settings):
+        """Change the assignment setup; it applies to evaluations run from now on."""
+        return self.repository.update_settings(session_id, assignment_settings.normalize(settings))
 
     def list_sessions(self, user_id=None, is_admin=False):
         if user_id:

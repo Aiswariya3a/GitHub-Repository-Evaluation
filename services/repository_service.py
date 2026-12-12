@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from services.github_service import GitHubService
 from repositories import EvaluationRepository, IngestionRepository, RepositoryRepository, SessionRepository
 
@@ -16,14 +17,18 @@ class RepositoryService:
             raise LookupError("Session not found.")
         if session["status"] != "Active":
             raise ValueError("Repositories can only be added to an active session.")
-        added = []
+        inserted = []
         for item in entries:
             row = self.repository.add(session_id, item["roll"], item["repo"])
             if row:
-                repo_id = str(row["id"])
-                meta = self.github.get_repo_metadata(item["repo"]) or {}
-                self.repository.update_github_metadata(repo_id, meta)
-                added.append({"id": repo_id, "roll_number": item["roll"], "repo_url": item["repo"], **meta})
+                inserted.append((str(row["id"]), item))
+        # GitHub lookups are network-bound; run them side by side so a class list doesn't wait on each in turn.
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            metas = list(pool.map(lambda pair: self.github.get_repo_metadata(pair[1]["repo"]) or {}, inserted))
+        added = []
+        for (repo_id, item), meta in zip(inserted, metas):
+            self.repository.update_github_metadata(repo_id, meta)
+            added.append({"id": repo_id, "roll_number": item["roll"], "repo_url": item["repo"], **meta})
         self.sessions.touch(session_id)
         return added
 
@@ -69,10 +74,8 @@ class RepositoryService:
     def save_plagiarism(self, session_id, rows): self.evaluations.save_plagiarism(session_id, rows)
     def plagiarism(self, session_id): return self.evaluations.plagiarism(session_id)
 
-    def dashboard(self):
-        metrics, recent, running, leaderboard, distribution, technologies = self.repository.dashboard_metrics()
-        return {"metrics": metrics, "recent_activity": recent, "running_evaluations": running,
-                "leaderboard": leaderboard, "score_distribution": distribution, "technologies": technologies}
+    def dashboard(self, user_id=None, is_admin=False):
+        return self.repository.dashboard_metrics(user_id, is_admin)
 
     def repository_detail(self, session_id, repository_id):
         repository = self.get_repository(session_id, repository_id)
@@ -104,7 +107,36 @@ class RepositoryService:
             repository["overrides"] = ReviewService().get_overrides(repository_id, session_id)
         except Exception:
             repository["overrides"] = []
+        repository.update(self._grading_context(session_id, repository_id, repository.get("evaluation_result")))
         return repository
+
+    def _grading_context(self, session_id, repository_id, evaluation):
+        """What the repository page needs to show one mark: the session and its rubric, the rubric the
+        result was scored with, the review state, and the neighbouring repositories by roll number."""
+        from services.rubric_service import RubricService
+        context = {"session": None, "rubric": None, "review": None, "neighbours": {"previous": None, "next": None}}
+        try:
+            session = self.sessions.get(session_id) or {}
+            context["session"] = {k: session.get(k) for k in ("id", "name", "status", "rubric_version_id", "rubric_name", "rubric_version", "settings")}
+            version_id = (evaluation or {}).get("rubric_version_id") or session.get("rubric_version_id")
+            if version_id:
+                context["rubric"] = RubricService().get_version(version_id)
+            if session.get("rubric_version_id") and str(session["rubric_version_id"]) != str(version_id):
+                # A result recorded against another rubric: names for its criteria may come from either.
+                context["session_rubric"] = RubricService().get_version(session["rubric_version_id"])
+            state = self.repository.review_states(session_id)
+            context["review"] = state.get(str(repository_id))
+            rows = sorted(self.repository.list(session_id), key=lambda r: str(r.get("roll_number") or ""))
+            ids = [str(r["id"]) for r in rows]
+            if str(repository_id) in ids:
+                i = ids.index(str(repository_id))
+                pick = lambda r: {"id": str(r["id"]), "roll_number": r.get("roll_number"),
+                                  "needs_review": (state.get(str(r["id"])) or {}).get("review_status") in ("pending", "in_review")}
+                context["neighbours"] = {"previous": pick(rows[i - 1]) if i > 0 else None,
+                                         "next": pick(rows[i + 1]) if i + 1 < len(rows) else None}
+        except Exception:
+            pass
+        return context
 
     def session_insights(self, session_id):
         rows = self.list_repositories(session_id)
@@ -120,4 +152,11 @@ class RepositoryService:
     def search(self, query, user_id=None, is_admin=False):
         sessions, repositories = self.repository.search(query, user_id, is_admin)
         return ([{"label": row["label"], "hint": f"{row['hint']} session", "url": f"/sessions/{row['id']}"} for row in sessions] +
-                [{"label": row["label"], "hint": row["hint"], "url": f"/sessions/{row['session_id']}/repositories/{row['id']}"} for row in repositories])
+                [{"label": row["label"], "hint": f"{row['session_name']} · {self._repo_name(row['hint'])}",
+                  "url": f"/sessions/{row['session_id']}/repositories/{row['id']}"} for row in repositories])
+
+    @staticmethod
+    def _repo_name(url):
+        """owner/name from a GitHub URL, or the URL itself when it has no such path."""
+        parts = [x for x in str(url or "").rstrip("/").removesuffix(".git").split("/") if x]
+        return "/".join(parts[-2:]) if len(parts) >= 4 else str(url or "")

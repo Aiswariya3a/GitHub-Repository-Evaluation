@@ -51,6 +51,8 @@ class CollaborationAgent(BaseAgent):
 
         # Build user prompt with structured GitHub metadata
         user_prompt = self._build_collaboration_prompt(github_metadata, repo_stats)
+        if input_data.get("assignment_context"):
+            user_prompt = input_data["assignment_context"] + "\n\n" + user_prompt
 
         logger.info(
             "CollaborationAgent running: %d commits, %d contributors",

@@ -1,120 +1,90 @@
 {% extends "base.html" %}{% block content %}
-<header class="ov-heading">
+<header class="page-heading">
   <div>
-    <div class="ov-heading-top">
-      <span class="ov-eyebrow">Repository Intelligence</span>
-      <span class="live-indicator">Live</span>
-    </div>
-    <h1 class="ov-title">Good evening, Evaluator</h1>
-    <p class="ov-sub">Everything across your evaluation workspace at a glance.</p>
+    <h1>Home</h1>
+    <p class="hero-copy" id="dbSummary" aria-live="polite">Loading your sessions…</p>
   </div>
-  <div class="ov-actions">
-    <button class="secondary-btn ov-btn" onclick="openCommandPalette()">Search</button>
-    <a class="primary-btn link-btn ov-btn" href="{{ url_for('session.sessions_page') }}">New evaluation</a>
+  <div class="action-row">
+    <span class="db-updated" id="dbUpdated"></span>
+    <button class="secondary-btn" id="dbRefresh" type="button">Refresh</button>
+    <button class="primary-btn" type="button" onclick="openSessionDialog()">New session</button>
   </div>
 </header>
-<div id="dashboardError" class="api-error" hidden></div>
 
-<section class="kpi-strip-v3" id="dashboardKpis">
-  {% for _ in range(4) %}
-  <div class="kpi-card-v3 skeleton-card"><div class="skeleton-line short" style="margin-bottom:7px"></div><div class="skeleton-block" style="height:26px;margin-bottom:5px"></div><div class="skeleton-line" style="width:55%"></div></div>
-  {% endfor %}
+<section class="how-it-works" id="howItWorks" aria-labelledby="howTitle" hidden>
+  <div class="how-head">
+    <h2 id="howTitle">How marking works</h2>
+    <button class="icon-btn" type="button" id="howClose" aria-label="Hide this guide"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+  </div>
+  <ol class="how-steps">
+    <li><strong>Create a session</strong><span>One session per assignment. Pick the rubric (marking scheme) and say whether it’s individual or team work.</span></li>
+    <li><strong>Add the students</strong><span>Paste each student’s GitHub link, or upload an Excel sheet of roll numbers and links.</span></li>
+    <li><strong>Let the AI mark</strong><span>It reads each repository and gives a mark out of 20, criterion by criterion.</span></li>
+    <li><strong>Check what it was unsure about</strong><span>Those marks wait under Reviews. Your score replaces the AI’s.</span></li>
+    <li><strong>Download the marks</strong><span>An Excel marks sheet and PDF reports, from each session.</span></li>
+  </ol>
+  <p class="how-foot"><a href="{{ url_for('session.help_page') }}">Read more in Help</a></p>
 </section>
 
-<div class="dash-v3">
-  <div class="dash-row-hero">
-    <div class="dash-card health-panel" id="healthCard">
-      <div class="hp-head">
-        <span class="hp-eyebrow">Overview</span>
-        <h2 class="hp-title">Project Health</h2>
-      </div>
-      <div class="hp-body hp-simple" id="healthSummary">
-        <div class="hps-row">
-          <span class="hps-label">Overall Status</span>
-          <span class="hps-badge" id="statusBadge">Loading...</span>
-        </div>
-        <div class="hps-row">
-          <span class="hps-label">Average Score</span>
-          <span class="hps-value" id="avgScoreValue">0.0 <span class="hps-unit">/ 20</span></span>
-        </div>
-        <div class="hps-row">
-          <span class="hps-label">Repositories Evaluated</span>
-          <span class="hps-value" id="evaluatedValue">0 <span class="hps-unit">/ 0</span></span>
-        </div>
-        <div class="hps-row">
-          <span class="hps-label">Pending Reviews</span>
-          <span class="hps-value" id="pendingValue">0</span>
-        </div>
-        <div class="hps-row">
-          <span class="hps-label">Needs Attention</span>
-          <span class="hps-value hps-attention" id="attentionValue">0</span>
-        </div>
-        <div class="hps-divider"></div>
-        <div class="hps-status-list" id="repoStatusList"></div>
-      </div>
-    </div>
-
-    <div class="dash-card">
-      <div class="dash-card-head">
-        <div>
-          <span class="dash-eyebrow">Activity</span>
-          <span class="dash-title">Recent evaluations</span>
-        </div>
-        <span id="activityCount" class="count-pill">0</span>
-      </div>
-      <div id="recentActivity" class="av3"></div>
-      <div id="runningBar" class="rb3" hidden></div>
-    </div>
-  </div>
-
-  <div class="dash-row-tertiary">
-    <div class="dash-card" id="repoAnalyticsCard">
-      <div class="dash-card-head">
-        <span class="dash-eyebrow">Summary</span>
-        <span class="dash-title">Repository summary</span>
-      </div>
-      <div id="repoAnalytics" class="ra3"></div>
-    </div>
-
-    <div class="dash-card">
-      <div class="dash-card-head">
-        <div>
-          <span class="dash-eyebrow">Top performers</span>
-          <span class="dash-title">Top performing repositories</span>
-        </div>
-        <a href="/analytics" class="dash-link">View all</a>
-      </div>
-      <div id="leaderboard" class="lr3"></div>
-    </div>
-
-    <div class="dash-card" id="portfolioCard">
-      <div class="dash-card-head">
-        <span class="dash-eyebrow">Portfolio</span>
-        <span class="dash-title">Repository summary</span>
-      </div>
-      <div id="portfolioBreakdown" class="pv3"></div>
-    </div>
-
-    <div class="dash-card" id="techCard" hidden>
-      <div class="dash-card-head">
-        <span class="dash-eyebrow">Technology</span>
-        <span class="dash-title">Stack breakdown</span>
-      </div>
-      <div id="technologyBreakdown" class="tb3"></div>
-    </div>
-  </div>
-
-  <div class="dash-card" id="recentSessionsCard">
-    <div class="dash-card-head">
-      <div>
-        <span class="dash-eyebrow">History</span>
-        <span class="dash-title">Recent sessions</span>
-      </div>
-      <a href="/sessions" class="dash-link">View all</a>
-    </div>
-    <div id="recentSessions" class="rs3"></div>
-  </div>
+<div id="dashboardError" class="db-error" role="alert" hidden>
+  <p id="dashboardErrorText"></p>
+  <button class="secondary-btn" id="dbRetry" type="button">Try again</button>
 </div>
 
+<div class="db-grid">
+  <section class="dash-card db-review" aria-labelledby="reviewTitle">
+    <div class="db-card-head">
+      <h2 id="reviewTitle">Marks to review</h2>
+      <span class="count-pill" id="reviewCount" aria-label="Marks waiting for review">–</span>
+    </div>
+    <p class="db-note">The AI wasn’t sure about these, so they wait for you. The least certain come first.</p>
+    <ol class="db-list" id="reviewList" aria-busy="true">
+      <li class="skeleton-row"></li><li class="skeleton-row"></li><li class="skeleton-row"></li>
+    </ol>
+    <div class="db-card-foot" id="reviewFoot" hidden>
+      <a class="primary-btn link-btn" id="reviewNext" href="/reviews">Review the next mark</a>
+      <a class="db-link" href="/reviews">See all reviews</a>
+    </div>
+  </section>
+
+  <section class="dash-card db-progress" aria-labelledby="progressTitle">
+    <h2 id="progressTitle">All students</h2>
+    <dl class="db-facts" id="progressFacts">
+      <div class="skeleton-line"></div><div class="skeleton-line short"></div><div class="skeleton-line"></div>
+    </dl>
+    <h3 class="db-subhead" id="bandsTitle">AI marks by band <span>(out of 20)</span></h3>
+    <ul class="db-bands" id="scoreBands" aria-labelledby="bandsTitle"></ul>
+    <p class="db-fact-note" id="importedNote" hidden></p>
+    <p class="db-model" id="modelStatus" aria-live="polite"><span class="db-state-mark is-idle" aria-hidden="true"></span>Checking whether the AI is ready…</p>
+  </section>
+
+  <section class="dash-card" aria-labelledby="attentionTitle">
+    <div class="db-card-head">
+      <h2 id="attentionTitle">Also needs attention</h2>
+      <span class="count-pill" id="attentionCount">–</span>
+    </div>
+    <p class="db-note">Evaluations that failed or are still running, and marks where the AI couldn’t score every criterion.</p>
+    <ul class="db-list" id="attentionList"></ul>
+  </section>
+
+  <section class="dash-card" id="similarityCard" aria-labelledby="similarityTitle" hidden>
+    <div class="db-card-head">
+      <h2 id="similarityTitle">Similar submissions</h2>
+      <span class="count-pill" id="similarityCount">–</span>
+    </div>
+    <p class="db-note" id="similarityNote">Pairs of students whose code is very alike. A reason to look, not proof of copying.</p>
+    <ul class="db-list" id="similarityList"></ul>
+  </section>
+
+  <section class="dash-card db-sessions" aria-labelledby="sessionsTitle">
+    <div class="db-card-head">
+      <h2 id="sessionsTitle">Sessions</h2>
+      <a class="db-link" href="/sessions">All sessions</a>
+    </div>
+    <div class="db-table-wrap" id="recentSessions"></div>
+  </section>
+</div>
+
+{% include "_session_dialog.html" %}
 <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
 {% endblock %}

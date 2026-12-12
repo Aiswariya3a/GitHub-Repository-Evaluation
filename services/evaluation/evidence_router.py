@@ -13,6 +13,7 @@ on relevant data only (D-03, D-04).
 
 import fnmatch
 import logging
+import re
 
 logger = logging.getLogger(__name__)
 
@@ -43,15 +44,23 @@ EVIDENCE_ROUTING_MAP = {
 # Missing key means fall back to current behavior (all files from category routing).
 # Patterns use fnmatch glob syntax (*, ?, [seq], [!seq]).
 # Directory prefixes (e.g., "tests/") match any file under that directory.
+# Source files of any language students commonly use. Criteria that judge code quality used to read
+# only C, Python, Java, JavaScript and TypeScript, so C++, C#, Kotlin, Go, PHP... projects were judged on nothing.
+SOURCE_FILES = [
+    "*.c", "*.h", "*.cpp", "*.cc", "*.cxx", "*.hpp", "*.hh", "*.cs", "*.java", "*.kt", "*.kts", "*.scala",
+    "*.py", "*.ipynb", "*.js", "*.jsx", "*.mjs", "*.ts", "*.tsx", "*.vue", "*.svelte", "*.go", "*.rs", "*.rb",
+    "*.php", "*.swift", "*.m", "*.dart", "*.r", "*.R", "*.lua", "*.pl", "*.sh", "*.sql", "*.html", "*.css",
+]
+
 CRITERION_FILE_MAP = {
     # --- Documentation ---
     "readme_quality": ["README.md", "README.txt", "README", "docs/*.md", "docs/*.txt"],
-    "code_comments": ["*.c", "*.h", "*.py", "*.java", "*.js", "*.ts", "*.go", "*.rs", "*.rb"],
+    "code_comments": SOURCE_FILES,
 
     # --- Code Quality ---
-    "coding_standards": ["*.c", "*.h", "*.py", "*.java", "*.js", "*.ts"],
-    "readability": ["*.c", "*.h", "*.py", "*.java", "*.js", "*.ts"],
-    "modularity": ["*.c", "*.h", "*.py", "*.java", "*.js", "*.ts"],
+    "coding_standards": SOURCE_FILES,
+    "readability": SOURCE_FILES,
+    "modularity": SOURCE_FILES,
 
     # --- Testing ---
     "testing_effort": ["tests/", "test_*", "*_test.*", "*_spec.*", "pytest.ini", "requirements.txt", "Makefile"],
@@ -329,7 +338,95 @@ class CriterionFileSelector:
 _criterion_selector = CriterionFileSelector()
 
 
-def route_evidence(snapshot: dict, criterion_category: str, criterion_key: str | None = None) -> dict:
+# --- Documents (README, reports, PDFs, slides, images) -------------------------
+# Criteria that are about what the student wrote or handed in besides code. Custom
+# criteria qualify when their name or the instructor's description mentions one of
+# DOCUMENT_WORDS ("a PDF report", "screenshots of the output", "README explains ...").
+DOCUMENT_CRITERIA = {"readme_quality", "documentation", "sample_testing_and_output", "output_correctness"}
+LISTING_CRITERIA = {"repository_structure", "file_organization"}  # see which documents exist, not their text
+DOCUMENT_WORDS = re.compile(
+    r"readme|document|\bdocs?\b|report|\bpdf\b|word file|\.docx?\b|write.?up|manual|guide|instructions|"
+    r"screen.?shots?|images?\b|pictures?|photos?|diagrams?|flow.?charts?|slides?|presentation|\bppt|"
+    r"abstract|synopsis|how to (run|use|build)", re.I)
+DOC_TEXT_BUDGET = 5000   # characters of document text per criterion
+DOC_TEXT_PER_FILE = 3000
+
+
+def wants_documents(criterion_key: str | None, criterion_text: str = "") -> bool:
+    key = criterion_key or ""
+    return key in DOCUMENT_CRITERIA or bool(DOCUMENT_WORDS.search(f"{key.replace('_', ' ')} {criterion_text}"))
+
+
+def _mentioned(doc: dict, text: str) -> tuple[bool, int]:
+    """(file named in the criterion, how strongly its type is named: 2 explicitly, 1 loosely, 0 not)"""
+    name = doc.get("path", "").lower().rsplit("/", 1)[-1]
+    kind = doc.get("kind", "")
+    explicit = {"pdf": r"\bpdf", "word": r"\bword\b|\.?docx?\b", "slides": r"slide|ppt|presentation",
+                "image": r"screen.?shot|image|picture|photo|diagram|flow.?chart", "readme": r"readme",
+                "markdown": r"markdown|\.md\b", "spreadsheet": r"excel|spreadsheet|csv|xlsx"}
+    loose = {"pdf": r"report|document", "word": r"report|document", "markdown": r"document|report|notes",
+             "text": r"output|document|notes"}
+    if re.search(explicit.get(kind, r"$^"), text):
+        strength = 2
+    elif re.search(loose.get(kind, r"$^"), text):
+        strength = 1
+    else:
+        strength = 0
+    return bool(name) and name in text, strength
+
+
+def document_evidence(documents: list[dict], criterion_text: str = "", text_budget: int = DOC_TEXT_BUDGET) -> list[dict]:
+    """The submitted documents for one criterion: README first, then the ones the criterion names."""
+    text = criterion_text.lower()
+
+    def rank(doc):
+        named, strength = _mentioned(doc, text)
+        # What the criterion names comes first; otherwise the README leads. Starter files go last.
+        return (bool(doc.get("from_starter")), not named, -strength, doc.get("kind") != "readme")
+
+    out = []
+    for doc in sorted(documents or [], key=rank)[:30]:
+        item = {"path": doc.get("path"), "kind": doc.get("kind")}
+        if doc.get("from_starter"):
+            item["from_starter"] = True
+            item["note"] = "Unchanged from the instructor's starter code: not the student's work."
+        for field in ("pages", "words", "note"):
+            if field == "note" and doc.get("from_starter"):
+                continue
+            if doc.get(field):
+                item[field] = doc[field]
+        body = "" if doc.get("from_starter") else (doc.get("text") or "")
+        if body and text_budget > 200:
+            take = min(len(body), DOC_TEXT_PER_FILE, text_budget)
+            item["text"] = body[:take] + (" [... rest not shown]" if take < len(body) or doc.get("text_truncated") else "")
+            text_budget -= take
+        out.append(item)
+    return out
+
+
+def add_documents(evidence: dict, snapshot: dict, criterion_key: str | None, criterion_text: str = "") -> dict:
+    """Put the student's documents at the front of the evidence when the criterion is about them."""
+    if "documents" not in snapshot:
+        return evidence  # a snapshot made before documents were collected
+    documents = snapshot.get("documents") or []
+    if criterion_key in LISTING_CRITERIA:
+        listing = document_evidence(documents, criterion_text, text_budget=0)
+        return {"documents": listing, **evidence} if listing else evidence
+    if not wants_documents(criterion_key, criterion_text):
+        return evidence
+    docs = document_evidence(documents, criterion_text)
+    if criterion_key not in CRITERION_FILE_MAP and isinstance(evidence.get("files"), list):
+        # A custom documentation criterion: list the code files, don't spend the room on their source.
+        evidence["files"] = [{k: f[k] for k in ("path", "language") if k in f}
+                             for f in evidence["files"] if isinstance(f, dict)]
+    readme = snapshot.get("github_metadata", {}).get("readme_exists")
+    summary = {"documents_submitted": len(documents), "readme_exists": bool(readme)}
+    # Front of the dict: the prompt keeps the start of the evidence when it has to shorten it.
+    return {"documents": docs, "documents_summary": summary, **evidence}
+
+
+def route_evidence(snapshot: dict, criterion_category: str, criterion_key: str | None = None,
+                   criterion_text: str = "") -> dict:
     """Extract relevant evidence from snapshot based on criterion category and key.
 
     Two-stage filtering:
@@ -345,6 +442,9 @@ def route_evidence(snapshot: dict, criterion_category: str, criterion_key: str |
             'testing_effort'). When provided, files are filtered to only those
             matching the criterion's patterns. When None, falls back to
             current behavior (all files from category routing).
+        criterion_text: The criterion's name and the instructor's description. When
+            they mention a README, report, PDF, screenshots..., the submitted
+            documents are added to the evidence.
 
     Returns:
         Subset of snapshot with only relevant sections for this criterion.
@@ -400,7 +500,7 @@ def route_evidence(snapshot: dict, criterion_category: str, criterion_key: str |
                 for f in evidence["files"]
             ]
 
-    return evidence
+    return add_documents(evidence, snapshot, criterion_key, criterion_text)
 
 
 def _find_best_routing_key(category_lower: str) -> str:

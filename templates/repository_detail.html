@@ -1,10 +1,33 @@
 {% extends "base.html" %}{% block content %}<div id="repositoryPage" data-session-id="{{ session_id }}" data-repository-id="{{ repository_id }}">
-<header class="page-heading modern-heading"><div><div class="breadcrumbs"><a id="sessionBack" href="#">Session</a><span>/</span><span>Repository</span></div><div class="title-row"><span id="repoAvatar" class="repo-icon large"></span><div><h1 id="repositoryTitle">Loadingâ€¦</h1><p id="repositoryUrl" class="hero-copy"></p></div><span id="repositoryStatus" class="status-badge"></span></div></div><div id="repositoryActions" class="action-row"></div>
-<div id="evalProgress" class="progress-panel" style="display:none;margin-top:12px"><div id="evalProgressLabel" class="progress-step-label"></div><div class="progress-bar"><span id="evalProgressBar" style="width:0%"></span></div></div>
-</header><div id="repositoryError" class="api-error" hidden></div>
+<header class="page-heading repository-heading">
+  <div class="repository-heading-main">
+    <div class="repository-crumbs">
+      <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="{{ url_for('session.sessions_page') }}">Sessions</a><span aria-hidden="true">/</span><a id="sessionBack" href="/sessions/{{ session_id }}">Session</a><span aria-hidden="true">/</span><span id="crumbRoll" aria-current="page">{{ title }}</span></nav>
+      <nav id="neighbourNav" class="neighbour-nav" aria-label="Other repositories in this session"></nav>
+    </div>
+    <div class="title-row"><h1 id="repositoryTitle">{{ title }}</h1><span id="repositoryStatus" class="status-badge" aria-live="polite"></span></div>
+    <p id="repositoryUrl" class="repository-link"></p>
+  </div>
+  <div id="repositoryActions" class="action-row"></div>
+  <div id="evalProgress" class="progress-panel" hidden><div id="evalProgressLabel" class="progress-step-label" aria-live="polite"></div><div class="progress-bar"><span id="evalProgressBar" style="width:0%"></span></div></div>
+</header>
+<div id="repositoryError" class="api-error" role="alert" hidden></div>
+<div id="gradingBanner"></div>
 <div class="repository-page-layout">
-<main class="repository-content"><nav id="repositoryTabs" class="tab-bar"><button class="active" data-tab="overview">Overview</button><button data-tab="evaluation">Evaluation Detail</button><button data-tab="quality">Code quality</button><button data-tab="collaboration">Collaboration</button><button data-tab="ingestion">Ingestion</button><button data-tab="review">Review</button></nav>
-<section id="tab-overview" class="tab-panel active"><div id="overviewContent"></div></section>
-<section id="tab-evaluation" class="tab-panel"><div class="panel"><div class="panel-header"><div><p class="eyebrow">Per-criterion results</p><h2>Evaluation breakdown</h2></div></div><div id="evaluationContent" class="metric-card-list"><div class="skeleton-block" style="height:200px"></div></div></div></section><section id="tab-quality" class="tab-panel"><div id="qualityContent" class="metric-card-list"></div></section><section id="tab-collaboration" class="tab-panel"><div id="collaborationContent"></div></section><section id="tab-ingestion" class="tab-panel"><div class="panel"><div class="panel-header"><div><p class="eyebrow">Source code</p><h2>File tree &amp; analysis</h2></div></div><div id="ingestionContent" class="ingestion-content"><div class="skeleton-block" style="height:120px"></div></div></div></section><section id="tab-review" class="tab-panel"><div id="reviewPanel" data-tab="review"><div id="reviewPanelContent"><div class="skeleton-block" style="height:200px"></div></div></div></section></main></div></div>
+<div id="gradeSummaryHost"></div>
+<div class="repository-content">
+  <div id="repositoryTabs" class="tab-bar" role="tablist" aria-label="Repository details">
+    <button type="button" role="tab" id="tabbtn-overview" class="active" aria-selected="true" aria-controls="tab-overview" data-tab="overview">Overview</button>
+    <button type="button" role="tab" id="tabbtn-scores" aria-selected="false" aria-controls="tab-scores" tabindex="-1" data-tab="scores">Scores</button>
+    <button type="button" role="tab" id="tabbtn-collaboration" aria-selected="false" aria-controls="tab-collaboration" tabindex="-1" data-tab="collaboration">Collaboration</button>
+    <button type="button" role="tab" id="tabbtn-files" aria-selected="false" aria-controls="tab-files" tabindex="-1" data-tab="files">Files</button>
+    <button type="button" role="tab" id="tabbtn-review" aria-selected="false" aria-controls="tab-review" tabindex="-1" data-tab="review">Review</button>
+  </div>
+  <section id="tab-overview" class="tab-panel active" role="tabpanel" aria-labelledby="tabbtn-overview"><div id="overviewContent"><div class="skeleton-block" style="height:140px"></div><div class="skeleton-block" style="height:220px;margin-top:14px"></div></div></section>
+  <section id="tab-scores" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-scores"><div class="scores-panel"><h2 class="scores-title">Scores by rubric criterion</h2><div id="evaluationContent"><div class="skeleton-block" style="height:200px"></div></div></div></section>
+  <section id="tab-collaboration" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-collaboration"><div id="collaborationContent"></div></section>
+  <section id="tab-files" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-files"><div class="panel"><div class="panel-header"><div><h2>Files the AI read</h2><p class="panel-sub" id="filesSummary"></p></div></div><div id="ingestionContent" class="ingestion-content"><div class="skeleton-block" style="height:120px"></div></div></div></section>
+  <section id="tab-review" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-review"><div id="reviewPanel" data-tab="review"><div id="reviewPanelContent"><div class="skeleton-block" style="height:200px"></div></div></div></section>
+</div></div></div>
 <script src="{{ url_for('static', filename='js/repository.js') }}"></script>
 <script src="{{ url_for('static', filename='js/review_detail.js') }}"></script>{% endblock %}

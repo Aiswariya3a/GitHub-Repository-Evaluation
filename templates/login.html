@@ -3,66 +3,48 @@
 <div class="login-page">
   <div class="login-card">
     <div class="login-header">
-      <div class="login-logo">RE</div>
+      <div class="login-logo" aria-hidden="true">RE</div>
       <h1>Repository Evaluation</h1>
-      <p class="login-subtitle">Sign in to your account</p>
+      <p class="login-subtitle">Marks students’ GitHub projects with AI, for you to check.</p>
     </div>
-    <form id="loginForm" class="login-form">
-      <div class="field">
-        <label for="email">Email</label>
-        <input type="email" id="email" name="email" placeholder="you@institution.edu" required autocomplete="email">
-      </div>
-      <div class="field">
-        <label for="password">Password</label>
-        <input type="password" id="password" name="password" placeholder="Enter your password" required autocomplete="current-password">
-      </div>
-      <div id="loginError" class="field-error" hidden></div>
-      <button type="submit" class="primary-btn login-btn">Sign In</button>
+    <form id="loginForm" class="login-form" novalidate>
+      <label class="field" for="email"><span>Email</span>
+        <input type="email" id="email" name="email" required autocomplete="email" autofocus></label>
+      <label class="field" for="password"><span>Password</span>
+        <input type="password" id="password" name="password" required autocomplete="current-password"></label>
+      <p id="loginError" class="form-message is-error" role="alert" aria-live="assertive" hidden></p>
+      <button type="submit" class="primary-btn login-btn" id="loginButton">Sign in</button>
     </form>
-    {% if force_password_change %}
-    <div class="force-change-banner" role="alert">
-      <p>Your password must be changed before continuing.</p>
-    </div>
-    {% endif %}
+    <p class="login-help">Forgot your password? Ask your admin to reset it.</p>
   </div>
 </div>
 <script>
-document.addEventListener('DOMContentLoaded', function() {
-  var loginForm = document.getElementById('loginForm');
-  var loginError = document.getElementById('loginError');
-  if (loginForm) {
-    loginForm.addEventListener('submit', async function(e) {
-      e.preventDefault();
-      loginError.hidden = true;
-      var email = document.getElementById('email').value;
-      var password = document.getElementById('password').value;
-      try {
-        var res = await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: email, password: password }),
-        });
-        if (res.ok) {
-          var data = await res.json();
-          if (data.force_password_change) {
-            window.location.href = '/change-password';
-          } else {
-            window.location.href = '/';
-          }
-        } else if (res.status === 401) {
-          loginError.textContent = 'Invalid email or password.';
-          loginError.hidden = false;
-        } else {
-          var errData = await res.json();
-          loginError.textContent = errData.error || 'Login failed. Please try again.';
-          loginError.hidden = false;
-        }
-      } catch (err) {
-        loginError.textContent = 'Network error. Please check your connection and try again.';
-        loginError.hidden = false;
-      }
-    });
+(function () {
+  var form = document.getElementById('loginForm'), error = document.getElementById('loginError'), button = document.getElementById('loginButton');
+  // Only same-site paths, so a crafted link can't send someone elsewhere after signing in.
+  function safeNext() { var n = new URLSearchParams(location.search).get('next') || ''; return /^\/(?![\/\\])/.test(n) ? n : '/'; }
+  function fail(text, field) {
+    error.textContent = text; error.hidden = false;
+    ['email', 'password'].forEach(function (id) { document.getElementById(id).removeAttribute('aria-invalid'); });
+    if (field) { field.setAttribute('aria-invalid', 'true'); field.focus(); }
   }
-});
+  form.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var email = document.getElementById('email'), password = document.getElementById('password');
+    if (!email.value.trim()) return fail('Enter your email address.', email);
+    if (!password.value) return fail('Enter your password.', password);
+    error.hidden = true; button.disabled = true; button.textContent = 'Signing in…';
+    try {
+      var res = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.value.trim(), password: password.value }) });
+      var data = await res.json().catch(function () { return {}; });
+      if (res.ok) { location.href = data.force_password_change ? '/settings#passwordTitle' : safeNext(); return; }
+      fail(res.status === 401 ? 'That email and password don’t match. Check both and try again.' : (data.error || 'Signing in didn’t work. Try again.'), password);
+    } catch (err) {
+      fail('Can’t reach the server. Check your connection and try again.');
+    }
+    button.disabled = false; button.textContent = 'Sign in';
+  });
+})();
 </script>
 {% endblock %}

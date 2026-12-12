@@ -45,8 +45,14 @@ class IngestionService:
         working_dir: Optional[str] = None,
         output_dir: Optional[str] = None,
         repository_id: Optional[str] = None,
+        settings: Optional[dict] = None,
     ) -> dict:
+        """settings: the session's assignment setup (branch, deadline, starter code, ...), if any."""
+        from services.assignment_settings import configured, deadline_of, scan_clone
         overall_start = time.monotonic()
+        settings = settings if configured(settings) else {}
+        deadline = deadline_of(settings)
+        signals: dict = {}
         clone_path: Optional[str] = None
         status = "pending"
         error: Optional[str] = None
@@ -62,7 +68,12 @@ class IngestionService:
             # Stage 1: Clone
             clone_start = time.monotonic()
             try:
-                clone_path = self.github.clone(repo_url, roll_number)
+                if settings:
+                    clone_path, clone_info = self.github.clone_for_assignment(
+                        repo_url, roll_number, branch=settings.get("branch"), deadline=deadline)
+                    signals.update(clone_info)
+                else:
+                    clone_path = self.github.clone(repo_url, roll_number)
                 if not clone_path:
                     raise RuntimeError(f"Clone failed for {repo_url}")
             except Exception as e:
@@ -95,6 +106,20 @@ class IngestionService:
             else:
                 if "is_public" not in github_metadata:
                     github_metadata = default_github_metadata
+            if settings:
+                signals.update(scan_clone(clone_path))
+                if deadline and signals.get("evaluated_commit") and not signals.get("no_commit_before_deadline"):
+                    # The scorer sees the history as it stood at the deadline.
+                    kept = []
+                    for c in github_metadata.get("recent_commits", []):
+                        try:
+                            when = datetime.fromisoformat(str(c.get("date", "")).replace("Z", "+00:00"))
+                        except ValueError:
+                            when = None
+                        if when is None or when <= deadline:
+                            kept.append(c)
+                    github_metadata = {**github_metadata, "recent_commits": kept,
+                                       "commits_count": signals.get("commits_evaluated", len(kept))}
             meta_duration = int((time.monotonic() - meta_start) * 1000)
 
             # Stage 3: File Discovery
@@ -105,6 +130,12 @@ class IngestionService:
             except Exception as e:
                 error = f"File discovery failed: {e}"
                 status = "partial"
+            documents: list[dict] = []
+            try:
+                from services.ingestion.document_reader import discover_documents
+                documents = discover_documents(clone_path)
+            except Exception as e:
+                logger.warning("Document discovery failed for %s: %s", repo_url, e)
             discover_duration = int((time.monotonic() - discover_start) * 1000)
 
             if not discovered_files:
@@ -169,6 +200,11 @@ class IngestionService:
                 try:
                     base_clone_path = self.github.clone(base_repo_url, "BASE")
                     if base_clone_path:
+                        try:
+                            from services.ingestion.document_reader import mark_starter_documents
+                            mark_starter_documents(documents, base_clone_path)
+                        except Exception as e:
+                            logger.warning("Starter document check failed: %s", e)
                         base_discovered = self.discoverer.discover(base_clone_path)
                         base_parsed: dict[str, dict] = {}
                         for bf in base_discovered:
@@ -188,7 +224,17 @@ class IngestionService:
                             student_parsed_files=student_parsed,
                             base_parsed_files=base_parsed,
                         )
+                        level = (delta_result or {}).get("repo_level", {})
+                        changed = set(level.get("added_files", [])) | set(level.get("modified_files", [])) | {
+                            r[1] for r in level.get("renamed_files", [])}
+                        unchanged = [fi.path for fi in discovered_files if fi.path not in changed and fi.path in base_parsed]
+                        signals["starter_unchanged"] = unchanged
+                        signals["starter_unchanged_files"] = len(unchanged)
+                        signals["starter_no_changes"] = bool(discovered_files) and not changed
+                    else:
+                        signals["starter_failed"] = True
                 except Exception as e:
+                    signals["starter_failed"] = True
                     error = (error or "") + f"; Delta detection failed: {e}"
                 finally:
                     if base_clone_path and os.path.exists(base_clone_path):
@@ -212,7 +258,10 @@ class IngestionService:
                 metrics_results=metrics_results,
                 github_metadata=github_metadata,
                 delta_result=delta_result,
+                documents=documents,
             )
+            if settings:
+                snapshot["assignment_signals"] = signals
             build_duration = int((time.monotonic() - build_start) * 1000)
 
             # Stage 8: Write JSON

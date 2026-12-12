@@ -88,8 +88,9 @@ class RubricRepository:
             row = db.execute("""INSERT INTO rubric_categories(rubric_version_id,code,name,max_score,sort_order)
                 VALUES (%s,%s,%s,%s,%s) RETURNING id""", (version_id,category["code"],category.get("name",category["code"]),maximum,order)).fetchone()
             for criterion_order,item in enumerate(criteria):
-                db.execute("""INSERT INTO rubric_criteria(category_id,criterion_key,name,max_score,sort_order)
-                    VALUES (%s,%s,%s,%s,%s)""", (row["id"],item["key"],item.get("name",item["key"]),item["max_score"],criterion_order))
+                db.execute("""INSERT INTO rubric_criteria(category_id,criterion_key,name,description,max_score,sort_order)
+                    VALUES (%s,%s,%s,%s,%s,%s)""", (row["id"],item["key"],item.get("name",item["key"]),
+                    str(item.get("description") or "").strip(),item["max_score"],criterion_order))
 
     def archive(self, rubric_id, archived=True):
         with connect() as db:

@@ -40,6 +40,8 @@ Use lowercase keys exactly as specified. The full JSON structure must be:
 {"criterion_key": "Q1A_code_quality", "category_code": "Q1A", "score": 3.0, "max_score": 5.0, "confidence": 0.8, "evidence": ["backend/main.py (line 10)", "README.md contains setup instructions"], "remarks": "Good code quality"}
 
 Rules:
+- When the input says what the instructor wants checked, score ONLY against that description; do not invent other requirements
+- "documents" are the non-code files the student submitted, with text read from them. Use them for anything about a README, report, write-up or other document. An image can't be viewed: you only know it was submitted, its name, folder and size, so don't judge what it shows
 - Be strict but fair — base scores on demonstrated capability
 - If evidence is insufficient, score low and note it in remarks
 - Confidence < 0.5 means the evidence was unclear or contradictory
@@ -81,10 +83,14 @@ class RubricEvaluationAgent(BaseAgent):
         criterion_key = input_data.get("criterion_key", "unknown")
         category_code = input_data.get("category_code", "unknown")
         criterion_name = input_data.get("criterion_name", "Unknown criterion")
+        criterion_description = str(input_data.get("criterion_description") or "").strip()
         max_score = float(input_data.get("max_score", 1.0))
         evidence = input_data.get("evidence", {})
 
-        # Build user prompt
+        # Build user prompt. The student's documents (already capped by the evidence router)
+        # are kept whole; only the rest of the evidence is shortened when it is too long.
+        evidence = dict(evidence)
+        documents = {k: evidence.pop(k) for k in ("documents", "documents_summary") if k in evidence}
         evidence_str = json.dumps(evidence, indent=2)
         # Smart truncation: keep start (file paths/metadata) and end (delta),
         # remove middle content if evidence exceeds context window limits
@@ -101,11 +107,22 @@ class RubricEvaluationAgent(BaseAgent):
                 criterion_key,
                 MAX_EVIDENCE_CHARS,
             )
+        if documents:
+            evidence_str = ("Documents the student submitted (README, reports, PDFs, slides, images):\n"
+                            + json.dumps(documents, indent=2, ensure_ascii=False) + "\n\nOther evidence:\n" + evidence_str)
 
+        what_to_check = (
+            f"What the instructor wants checked: {criterion_description}\n"
+            if criterion_description
+            else "No description was given: judge it from the criterion name alone, and lower your confidence.\n"
+        )
         user_prompt = (
-            f"Criterion: {criterion_key} ({criterion_name}) — max {max_score} points\n\n"
+            f"Criterion: {criterion_key} ({criterion_name}) — max {max_score} points\n"
+            f"{what_to_check}\n"
             f"Evidence:\n{evidence_str}"
         )
+        if input_data.get("assignment_context"):
+            user_prompt = input_data["assignment_context"] + "\n\n" + user_prompt
 
         logger.info(
             "RubricEvaluationAgent evaluating: %s/%s (max_score=%.1f)",

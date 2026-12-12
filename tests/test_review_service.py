@@ -127,17 +127,28 @@ class TestOverrideScore:
             "repo-1", "session-1", "Q1A.compilation", 4.0
         )
 
-    def test_missing_eval_uses_original_score_zero(self, svc, repos):
-        repos["evaluations"].get_evaluation_result.return_value = None
-        svc.override_score("repo-1", "session-1", "Q1A.x", 2.0, "reason")
-        create_call = repos["score_overrides"].create.call_args
-        assert create_call.args[3] == 0
+    @pytest.mark.parametrize("result", [None, {}, {"criterion_results": [{"criterion_key": "other", "score": 1}]}])
+    def test_unknown_criterion_is_refused_and_nothing_recorded(self, svc, repos, result):
+        repos["evaluations"].get_evaluation_result.return_value = result
+        with pytest.raises(ValueError, match="Unknown criterion"):
+            svc.override_score("repo-1", "session-1", "Q1A.x", 2.0, "reason")
+        repos["score_overrides"].create.assert_not_called()
+        repos["evaluations"].apply_override.assert_not_called()
 
-    def test_no_criterion_results_uses_zero(self, svc, repos):
-        repos["evaluations"].get_evaluation_result.return_value = {}
-        svc.override_score("repo-1", "session-1", "Q1A.x", 2.0, "reason")
-        create_call = repos["score_overrides"].create.call_args
-        assert create_call.args[3] == 0
+    def test_original_score_found_by_category_and_key(self, svc, repos):
+        repos["evaluations"].get_evaluation_result.return_value = {"criterion_results": [
+            {"category_code": "C1", "criterion_key": "readability", "score": 1.0, "max_score": 5},
+            {"category_code": "C3", "criterion_key": "readability", "score": 2.5, "max_score": 5}]}
+        svc.override_score("repo-1", "session-1", "C3.readability", 4.0, "reason")
+        assert repos["score_overrides"].create.call_args.args[3] == 2.5
+
+    @pytest.mark.parametrize("score", [-0.5, 5.5])
+    def test_score_outside_criterion_range_is_refused(self, svc, repos, score):
+        repos["evaluations"].get_evaluation_result.return_value = {"criterion_results": [
+            {"category_code": "C3", "criterion_key": "readability", "score": 2.5, "max_score": 5}]}
+        with pytest.raises(ValueError, match="between 0 and 5"):
+            svc.override_score("repo-1", "session-1", "C3.readability", score, "reason")
+        repos["score_overrides"].create.assert_not_called()
 
 
 class TestDelegation:
@@ -163,7 +174,7 @@ class TestDelegation:
 
     def test_get_all_audit_logs_delegates(self, svc, repos):
         svc.get_all_audit_logs("session-1", "score_override")
-        repos["audit_log"].list_all.assert_called_once_with("session-1", "score_override")
+        repos["audit_log"].list_all.assert_called_once_with("session-1", "score_override", 50, 0)
 
     def test_get_distinct_actions_delegates(self, svc, repos):
         repos["audit_log"].distinct_actions.return_value = ["a", "b"]

@@ -284,6 +284,18 @@ class TestRubricEvaluationAgent:
         assert result["confidence"] == 0.85
         assert not result.get("confidence_warning", False)
 
+    def test_rubric_evaluation_marks_against_the_instructors_description(self, mock_ollama_client):
+        """The criterion's description reaches the model; without one, the model is told to be less sure."""
+        mock_ollama_client.infer.return_value = {"criterion_key": "readme", "category_code": "C1", "score": 2, "max_score": 5,
+                                                 "confidence": 0.7, "evidence": [], "remarks": ""}
+        agent = RubricEvaluationAgent(ollama_client=mock_ollama_client)
+        base = {"criterion_key": "readme", "category_code": "C1", "criterion_name": "Readme", "max_score": 5.0, "evidence": {}}
+        agent.run({**base, "criterion_description": "README explains how to build and run the project, with an example."})
+        prompt = mock_ollama_client.infer.call_args.kwargs["user_prompt"]
+        assert "What the instructor wants checked: README explains how to build and run the project" in prompt
+        agent.run(base)
+        assert "No description was given" in mock_ollama_client.infer.call_args.kwargs["user_prompt"]
+
     def test_rubric_evaluation_score_clamping(self, mock_ollama_client):
         """Scores exceeding max_score are clamped; negative scores clamped to 0."""
         # Arrange

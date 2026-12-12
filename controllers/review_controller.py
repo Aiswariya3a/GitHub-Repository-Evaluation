@@ -7,6 +7,12 @@ from services.rubric_service import RubricService
 review_controller = Blueprint("review", __name__)
 
 
+@review_controller.get("/api/reviews/count")
+@login_required
+def queue_count():
+    """How many marks are still waiting for an instructor (for the sidebar)."""
+    return jsonify(count=services().reviews.review_queue.pending_for_user(current_user.id, current_user.is_admin()))
+
 @review_controller.get("/api/reviews/<session_id>")
 @login_required
 def list_queue(session_id):
@@ -66,6 +72,8 @@ def submit_override(session_id, repository_id):
             float(overridden_score), reasoning, user_id=current_user.id,
         )
         return jsonify(record)
+    except (TypeError, ValueError) as exc:
+        return jsonify(error=str(exc)), 400
     except Exception as exc:
         return jsonify(error=str(exc)), 500
 

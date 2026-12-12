@@ -1,3 +1,100 @@
-{% extends "base.html" %}{% block content %}<header class="page-heading modern-heading"><div><p class="eyebrow">Evaluation design</p><h1>Rubric templates</h1><p class="hero-copy">Reusable, versioned scoring frameworks for every evaluation session.</p></div><button class="primary-btn" onclick="location.href='/rubrics/new'">+ Create rubric</button></header><section class="session-group"><div class="section-title"><span class="status-dot completed-dot"></span><h2>System Rubrics</h2></div><div id="systemRubrics" class="session-card-grid"><div class="skeleton-card"></div></div></section><section class="session-group rubric-section"><div class="section-title"><span class="status-dot active-dot"></span><h2>Custom Rubrics</h2></div><div id="customRubrics" class="session-card-grid"><div class="skeleton-card"></div></div></section>
-<dialog id="duplicateDialog" class="app-dialog"><form id="duplicateForm" class="input-form"><h2>Duplicate rubric</h2><p class="settings-copy">Creates an editable custom copy while preserving the source version.</p><input id="duplicateName" required><input id="duplicateVersion" type="hidden"><div class="dialog-actions"><button type="button" class="secondary-btn" onclick="duplicateDialog.close()">Cancel</button><button class="primary-btn">Create copy</button></div></form></dialog>
-<script>const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));function rubricCard(r){return `<article class="session-card new-session-card rubric-card"><div class="card-top"><span class="status-badge ${r.rubric_type==='System'?'session-completed':'session-active'}">${r.rubric_type}</span>${r.is_default?'<span class="default-label">Default</span>':''}</div><h3>${esc(r.name)}</h3><p>${esc(r.description||'No description')}</p><div class="rubric-counts"><span><strong>${r.category_count}</strong> categories</span><span><strong>${r.criterion_count}</strong> criteria</span><span><strong>v${r.version}</strong> version</span></div><div class="card-footer"><span>Updated ${new Date(r.updated_at).toLocaleDateString()}</span><div class="row-actions"><a class="table-btn" href="/rubrics/${r.version_id}">View</a><button class="table-btn" onclick="duplicateRubric('${r.version_id}','${esc(r.name)}')">Duplicate</button>${!r.is_read_only?`<a class="table-btn" href="/rubrics/${r.version_id}?edit=1">Edit</a><button class="table-btn" onclick="archiveRubric('${r.id}')">Archive</button><button class="table-btn danger-text" onclick="deleteRubric('${r.id}')">Delete</button>`:''}</div></div></article>`}async function load(){const items=await fetch('/api/rubrics').then(r=>r.json());systemRubrics.innerHTML=items.filter(x=>x.rubric_type==='System').map(rubricCard).join('');customRubrics.innerHTML=items.filter(x=>x.rubric_type==='Custom').map(rubricCard).join('')||'<div class="polished-empty"><span>＋</span><strong>No custom rubrics</strong><p>Duplicate the system rubric or create one from scratch.</p></div>'}function duplicateRubric(id,name){duplicateVersion.value=id;duplicateName.value=name+' Copy';duplicateDialog.showModal()}duplicateForm.onsubmit=async e=>{e.preventDefault();const r=await fetch(`/api/rubrics/versions/${duplicateVersion.value}/duplicate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:duplicateName.value})}),d=await r.json();if(!r.ok)return toast(d.error,'error');duplicateDialog.close();toast('Editable rubric copy created');location.href='/rubrics/'+d.version_id+'?edit=1'};async function archiveRubric(id){if(!await confirmAction('Archive this custom rubric?'))return;const r=await fetch(`/api/rubrics/${id}/archive`,{method:'POST'});if(r.ok){toast('Rubric archived');load()}}async function deleteRubric(id){if(!await confirmAction('Permanently delete this custom rubric? Existing assigned versions may prevent deletion.','Delete rubric'))return;const r=await fetch(`/api/rubrics/${id}`,{method:'DELETE'});if(r.ok){toast('Rubric deleted');load()}else toast((await r.json()).error,'error')}load()</script>{% endblock %}
+{% extends "base.html" %}{% block content %}
+<header class="page-heading">
+  <div>
+    <h1>Rubrics</h1>
+    <p class="hero-copy">A rubric is the marking scheme the AI follows: the criteria, and how many points each is worth. Marks are always scaled to 20.</p>
+  </div>
+  <div class="action-row"><a class="primary-btn" href="/rubrics/new">Write a new rubric</a></div>
+</header>
+
+<section class="rubric-group" aria-labelledby="customTitle">
+  <div class="rubric-group-head"><h2 id="customTitle">Your rubrics</h2><p class="panel-sub">Rubrics you made or copied. You can edit these.</p></div>
+  <div id="customRubrics" class="rubric-grid"><div class="skeleton-card"></div></div>
+</section>
+<section class="rubric-group" aria-labelledby="systemTitle">
+  <div class="rubric-group-head"><h2 id="systemTitle">Built-in rubrics</h2><p class="panel-sub">Ready to use but locked. To change one, make an editable copy from its ⋯ menu.</p></div>
+  <div id="systemRubrics" class="rubric-grid"><div class="skeleton-card"></div></div>
+</section>
+
+<dialog id="duplicateDialog" class="app-dialog" aria-labelledby="duplicateTitle">
+  <form id="duplicateForm" class="input-form">
+    <h2 id="duplicateTitle">Make an editable copy</h2>
+    <p class="dialog-intro">The original stays as it is. Sessions already using it keep their marks.</p>
+    <label class="field"><span>Name of the copy</span><input id="duplicateName" required></label>
+    <input id="duplicateVersion" type="hidden">
+    <div class="dialog-actions"><button type="button" class="secondary-btn" id="duplicateCancel">Cancel</button><button class="primary-btn">Make copy</button></div>
+  </form>
+</dialog>
+<script>
+(function () {
+  var dialog = document.getElementById('duplicateDialog'), usage = {};
+  function card(r) {
+    var locked = r.is_read_only;
+    var menuId = 'rubricMenu-' + r.version_id;
+    var menu = '<div class="card-menu"><button type="button" class="menu-btn" data-menu aria-controls="' + menuId + '" aria-expanded="false" aria-label="More actions for ' + esc(r.name) + '">' + window.dotsIcon + '</button>' +
+      '<div class="menu-list" id="' + menuId + '" role="menu" hidden>' +
+      '<button type="button" role="menuitem" data-copy="' + esc(r.version_id) + '" data-name="' + esc(r.name) + '">Make an editable copy</button>' +
+      (locked ? '' : '<a role="menuitem" href="/rubrics/' + esc(r.version_id) + '?edit=1">Edit</a>' +
+        '<button type="button" role="menuitem" data-archive="' + esc(r.id) + '" data-name="' + esc(r.name) + '">Archive</button>' +
+        '<button type="button" role="menuitem" class="is-danger" data-delete="' + esc(r.id) + '" data-name="' + esc(r.name) + '">Delete…</button>') +
+      '</div></div>';
+    var used = usage[r.version_id] || usage['name:' + r.name] || 0;
+    var href = '/rubrics/' + esc(r.version_id);
+    return '<article class="rubric-item">' +
+      '<div class="rubric-item-top"><div class="rubric-badges"><span class="status-badge ' + (locked ? 'session-completed' : 'session-active') + '">' + (locked ? 'Built-in' : 'Yours') + '</span>' +
+      (r.is_default ? '<span class="status-badge status-default">Default for new sessions</span>' : '') + '</div>' + menu + '</div>' +
+      '<h3><a href="' + href + '">' + esc(r.name) + '</a></h3>' +
+      '<p class="rubric-item-desc' + (r.description ? '' : ' muted') + '">' + esc(r.description || 'No description.') + '</p>' +
+      '<dl class="rubric-item-facts">' +
+        '<div><dt>Criteria</dt><dd>' + r.criterion_count + '</dd></div>' +
+        '<div><dt>Groups</dt><dd>' + r.category_count + '</dd></div>' +
+        '<div><dt>Used in</dt><dd>' + window.plural(used, 'session') + '</dd></div>' +
+      '</dl>' +
+      '<div class="rubric-item-foot"><span class="muted">Version ' + esc(r.version) + ' · updated ' + window.dateShort(r.updated_at) + '</span>' +
+      '<a class="secondary-btn" href="' + href + '">Open<span class="sr-only"> ' + esc(r.name) + '</span></a></div></article>';
+  }
+  async function load() {
+    var both = await Promise.all([fetch('/api/rubrics').then(function (r) { return r.json(); }),
+      fetch('/api/sessions').then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; })]);
+    var items = both[0];
+    usage = {};
+    both[1].forEach(function (x) {
+      var k = x.rubric_version_id || ('name:' + x.rubric_name);
+      usage[k] = (usage[k] || 0) + 1;
+      if (x.rubric_name) usage['name:' + x.rubric_name] = (usage['name:' + x.rubric_name] || 0) + (x.rubric_version_id ? 0 : 1);
+    });
+    document.getElementById('systemRubrics').innerHTML = items.filter(function (x) { return x.rubric_type === 'System'; }).map(card).join('') ||
+      '<p class="muted">No built-in rubrics.</p>';
+    document.getElementById('customRubrics').innerHTML = items.filter(function (x) { return x.rubric_type !== 'System'; }).map(card).join('') ||
+      '<div class="rubric-empty"><strong>You haven’t made a rubric yet</strong><p>Copy a built-in rubric below and adjust it, or write a new one.</p></div>';
+  }
+  document.addEventListener('click', async function (e) {
+    var t;
+    if ((t = e.target.closest('[data-copy]'))) {
+      document.getElementById('duplicateVersion').value = t.dataset.copy;
+      document.getElementById('duplicateName').value = t.dataset.name + ' (copy)';
+      dialog.showModal();
+    } else if ((t = e.target.closest('[data-archive]'))) {
+      if (!await confirmAction('It disappears from this list and can’t be picked for new sessions. Sessions already using it keep their marks.', 'Archive ' + t.dataset.name + '?')) return;
+      var r = await fetch('/api/rubrics/' + t.dataset.archive + '/archive', { method: 'POST' });
+      if (r.ok) { toast('Rubric archived'); load(); } else toast('The rubric could not be archived.', 'error');
+    } else if ((t = e.target.closest('[data-delete]'))) {
+      if (!await confirmAction('This can’t be undone. A rubric that a session uses can’t be deleted; archive it instead.', 'Delete ' + t.dataset.name + '?')) return;
+      var d = await fetch('/api/rubrics/' + t.dataset.delete, { method: 'DELETE' });
+      if (d.ok) { toast('Rubric deleted'); load(); } else toast(((await d.json().catch(function () { return {}; })).error) || 'The rubric could not be deleted.', 'error');
+    }
+  });
+  document.getElementById('duplicateCancel').addEventListener('click', function () { dialog.close(); });
+  document.getElementById('duplicateForm').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var r = await fetch('/api/rubrics/versions/' + document.getElementById('duplicateVersion').value + '/duplicate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: document.getElementById('duplicateName').value }) });
+    var d = await r.json();
+    if (!r.ok) return toast(d.error || 'The copy could not be made.', 'error');
+    dialog.close();
+    toast('Copy made: you can edit it now');
+    location.href = '/rubrics/' + d.version_id + '?edit=1';
+  });
+  load();
+})();
+</script>{% endblock %}

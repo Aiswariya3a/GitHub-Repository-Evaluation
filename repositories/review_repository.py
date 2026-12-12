@@ -27,16 +27,18 @@ class ReviewQueueRepository:
         with connect() as db:
             if status:
                 return db.execute("""
-                    SELECT rq.*, r.roll_number, r.repo_url, r.evaluation_status
+                    SELECT rq.*, r.roll_number, r.repo_url, r.evaluation_status, er.normalized_to_20 AS mark
                     FROM review_queue rq
                     JOIN repositories r ON r.id = rq.repository_id
+                    LEFT JOIN evaluation_results er ON er.repository_id = rq.repository_id AND er.session_id = rq.session_id
                     WHERE rq.session_id=%s AND rq.status=%s
                     ORDER BY rq.created_at DESC
                 """, (session_id, status)).fetchall()
             return db.execute("""
-                SELECT rq.*, r.roll_number, r.repo_url, r.evaluation_status
+                SELECT rq.*, r.roll_number, r.repo_url, r.evaluation_status, er.normalized_to_20 AS mark
                 FROM review_queue rq
                 JOIN repositories r ON r.id = rq.repository_id
+                LEFT JOIN evaluation_results er ON er.repository_id = rq.repository_id AND er.session_id = rq.session_id
                 WHERE rq.session_id=%s
                 ORDER BY rq.created_at DESC
             """, (session_id,)).fetchall()
@@ -57,15 +59,27 @@ class ReviewQueueRepository:
         with connect() as db:
             row = db.execute("""
                 SELECT COUNT(*) AS count FROM review_queue
-                WHERE session_id=%s AND status='pending'
+                WHERE session_id=%s AND status<>'reviewed'
             """, (session_id,)).fetchone()
             return row["count"]
+
+    def pending_for_user(self, user_id, is_admin=False):
+        """Queue entries not yet reviewed, in sessions this user can open."""
+        if is_admin:
+            return self.total_pending()
+        with connect() as db:
+            return db.execute("""
+                SELECT COUNT(*) AS count FROM review_queue rq
+                JOIN evaluation_sessions s ON s.id = rq.session_id
+                WHERE rq.status <> 'reviewed' AND (s.created_by = %s OR EXISTS (
+                    SELECT 1 FROM session_shares sh WHERE sh.session_id = s.id AND sh.user_id = %s))
+            """, (user_id, user_id)).fetchone()["count"]
 
     def total_pending(self):
         with connect() as db:
             row = db.execute("""
                 SELECT COUNT(*) AS count FROM review_queue
-                WHERE status='pending'
+                WHERE status<>'reviewed'
             """).fetchone()
             return row["count"]
 
@@ -158,13 +172,16 @@ class AuditLogRepository:
                 ORDER BY created_at DESC
             """, (repository_id, session_id)).fetchall()
 
-    def list_all(self, session_id=None, action=None):
+    def list_all(self, session_id=None, action=None, limit=50, offset=0):
+        """Newest first, with who did it as a name rather than a user id; one extra row tells the caller there is more."""
         with connect() as db:
             q = """
-                SELECT a.*, r.roll_number, r.repo_url, s.name AS session_name
+                SELECT a.*, r.roll_number, r.repo_url, s.name AS session_name,
+                       COALESCE(NULLIF(u.display_name, ''), u.email) AS performed_by_name
                 FROM audit_log a
                 JOIN repositories r ON r.id = a.repository_id
                 JOIN evaluation_sessions s ON s.id = a.session_id
+                LEFT JOIN users u ON u.id::text = a.performed_by
                 WHERE 1=1
             """
             params = []
@@ -174,7 +191,8 @@ class AuditLogRepository:
             if action:
                 q += " AND a.action=%s"
                 params.append(action)
-            q += " ORDER BY a.created_at DESC LIMIT 200"
+            q += " ORDER BY a.created_at DESC LIMIT %s OFFSET %s"
+            params += [limit, offset]
             return db.execute(q, params).fetchall()
 
     def distinct_actions(self):

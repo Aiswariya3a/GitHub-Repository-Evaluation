@@ -27,217 +27,264 @@ document.addEventListener('DOMContentLoaded', () => {
         const container = document.getElementById('ingestionContent');
         if (!container) return;
         if (!ingestion || !ingestion.files || !ingestion.files.length) {
-            container.innerHTML = empty('No ingestion data', 'Ingestion snapshot not available for this repository.');
+            container.innerHTML = empty('No file list', 'The list of files the AI read is shown after an evaluation.');
             return;
         }
+        const summary = document.getElementById('filesSummary');
+        if (summary) summary.textContent = plural(ingestion.files.length, 'file') + ' were read when marking. Generated and library files are skipped.';
 
         const rs = ingestion.repo_stats || {};
         const langBreak = rs.language_breakdown || {};
 
         const langEntries = Object.entries(langBreak)
-            .map(([lang, count]) => `<span class="topic-tag">${esc(lang)}: ${count} files</span>`)
+            .map(([lang, count]) => `<span class="topic-tag">${esc(lang)}: ${plural(count, 'file')}</span>`)
             .join('');
-        const langSummary = langEntries ? `<div class="repo-topics" style="margin-bottom:16px">${langEntries}</div>` : '';
+        const langSummary = langEntries ? `<div class="repo-topics files-langs">${langEntries}</div>` : '';
 
         const fileRows = (ingestion.files || []).map(f => {
             const loc = f.loc || f.code_loc || 0;
             return `<div class="file-row">
                 <span class="file-lang">${esc(f.language || 'unknown')}</span>
                 <span class="file-path">${esc(f.path)}</span>
-                <span class="file-loc">${loc} lines</span>
+                <span class="file-loc">${plural(loc, 'line')}</span>
             </div>`;
         }).join('');
 
         container.innerHTML = langSummary + `<div class="file-list">${fileRows}</div>`;
     }
 
-    function evalConfClass(conf) {
-        return conf >= 0.7 ? 'high' : conf >= 0.5 ? 'medium' : 'low';
+    // ---- Marks, flags and rubric names: one definition for every tab ----
+
+    function humanize(key) {
+        const text = String(key || '').replace(/[_-]+/g, ' ').trim();
+        return text ? text.charAt(0).toUpperCase() + text.slice(1) : 'Unnamed';
     }
 
-    function evalStatusIcon(conf, score, maxScore) {
-        const ratio = maxScore > 0 ? score / maxScore : 0;
-        if (conf < 0.5 || ratio < 0.3) return { cls: 'fail', icon: '\u2718' };
-        if (conf < 0.7 || ratio < 0.6) return { cls: 'review', icon: '\u26A0' };
-        return { cls: 'pass', icon: '\u2713' };
+    // Category and criterion names from the rubric (the session's rubric too, when the result used another).
+    function rubricNames() {
+        const names = { cat: {}, crit: {} };
+        [repository && repository.session_rubric, repository && repository.rubric].forEach(rb => {
+            ((rb && rb.categories) || []).forEach(cat => {
+                if (cat.name) names.cat[cat.code] = cat.name;
+                (cat.criteria || []).forEach(c => { if (c.name) names.crit[cat.code + '.' + c.criterion_key] = c.name; });
+            });
+        });
+        return names;
+    }
+    function categoryLabel(code) { return rubricNames().cat[code] || humanize(code); }
+    function criterionLabel(cr) {
+        const name = rubricNames().crit[(cr.category_code || '') + '.' + cr.criterion_key] || cr.name;
+        return name && name !== cr.criterion_key ? name : humanize(cr.criterion_key);
+    }
+
+    function isNotScored(cr) { return cr.not_evaluated && !cr.overridden; }
+
+    // Criteria an instructor should check: flagged as low confidence or not scored, and not yet reviewed.
+    function flaggedCriteria(ev) {
+        const criteria = (ev && ev.criterion_results) || [];
+        const low = new Set((ev && ev.low_confidence_criteria) || []);
+        return criteria.filter(cr => !cr.overridden && (cr.not_evaluated || low.has(cr.category_code + '.' + cr.criterion_key)
+            || low.has(cr.criterion_key) || Number(cr.confidence || 0) < 0.5));
+    }
+
+    // The mark is the server's normalized score out of 20; the page never re-totals it.
+    function markInfo() {
+        const ev = repository.evaluation_result || {};
+        const review = repository.review || {};
+        const mark = review.mark ?? (ev.normalized_to_20 != null ? Number(ev.normalized_to_20) : null);
+        return {
+            mark: mark == null ? null : Number(mark),
+            points: review.points ?? (ev.total_score != null ? Number(ev.total_score) : null),
+            maxPoints: review.max_points ?? (ev.max_score != null ? Number(ev.max_score) : null),
+            mismatch: !!review.rubric_mismatch,
+            reviewStatus: review.review_status || null,
+        };
+    }
+    function band(mark) { return mark == null ? 'No AI score' : mark >= 16 ? 'Strong' : mark >= 12 ? 'On track' : mark >= 8 ? 'Borderline' : 'At risk'; }
+    const plural = window.plural;
+
+    // One status for the repository, the same rule as its card on the session page.
+    function repositoryStatusLabel() {
+        const r = repository, m = markInfo();
+        if (r.status === 'Evaluating') return 'Evaluating';
+        if (r.status === 'Failed') return 'Failed';
+        if (r.status === 'Pending') return 'Not evaluated';
+        if (m.mismatch) return 'Needs re-evaluation';
+        if (m.reviewStatus === 'in_review') return 'Review started';
+        if (m.reviewStatus === 'pending') return 'Needs review';
+        if (m.reviewStatus === 'reviewed') return 'Reviewed';
+        return band(m.mark);
+    }
+
+    function confidenceText(cr) {
+        if (cr.overridden) return 'Reviewed';
+        if (cr.not_evaluated) return 'Not scored';
+        const c = Number(cr.confidence || 0);
+        return c >= 0.7 ? 'AI confident' : c >= 0.5 ? 'AI fairly sure' : 'AI unsure';
+    }
+    function confidenceClass(cr) {
+        if (cr.overridden) return 'high';
+        if (cr.not_evaluated) return 'low';
+        const c = Number(cr.confidence || 0);
+        return c >= 0.7 ? 'high' : c >= 0.5 ? 'medium' : 'low';
+    }
+
+    function evidenceHtml(items, id) {
+        return `<div id="${id}" class="eval-evidence-body">${items.map(e => {
+            const lines = String(e).split('\n');
+            const rest = lines.slice(1).filter(Boolean).map(l => esc(l));
+            return `<div class="eval-evidence-item">${rest.length ? `<strong>${esc(lines[0])}</strong>${rest.map(r => `<br>${r}`).join('')}` : esc(lines[0])}</div>`;
+        }).join('')}</div>`;
     }
 
     function renderCriterionRow(cr, idx) {
-        const conf = Number(cr.confidence || 0);
-        const confCls = cr.overridden ? 'high' : evalConfClass(conf);
-        const status = cr.overridden ? { cls: 'pass', icon: '\u2713' } : evalStatusIcon(conf, Number(cr.score || 0), Number(cr.max_score || 8));
-        const evItems = (cr.evidence || []);
+        const evItems = cr.evidence || [];
         const evId = 'ev-' + idx;
-
-        const evToggle = evItems.length
-            ? `<span class="eval-evidence-toggle" onclick="document.getElementById('${evId}').classList.toggle('open');this.classList.toggle('open')">${evItems.length} evidence item${evItems.length > 1 ? 's' : ''}</span>`
-            : '';
-
-        const evBody = evItems.length
-            ? `<div id="${evId}" class="eval-evidence-body">${evItems.map(e => {
-                const lines = e.split('\n');
-                const first = esc(lines[0]);
-                const rest = lines.slice(1).filter(Boolean).map(l => esc(l));
-                return `<div class="eval-evidence-item">${rest.length ? `<strong>${first}</strong>${rest.map(r => `<br>${r}`).join('')}` : first}</div>`;
-              }).join('')}</div>`
-            : '';
-
-        const remarks = cr.remarks
-            ? `<div style="grid-column:1/-1;padding:2px 0 4px 28px;font-size:.74rem;color:var(--muted);line-height:1.4">${esc(cr.remarks)}</div>`
-            : '';
-
-        return `<div class="eval-criterion">
-            <span class="eval-criterion-status ${status.cls}">${status.icon}</span>
-            <span class="eval-criterion-name">${esc(cr.criterion_key.replace(/_/g, ' '))}</span>
-            <span class="eval-criterion-score">${Number(cr.score || 0).toFixed(1)} <span class="max">/ ${Number(cr.max_score || 8).toFixed(0)}</span></span>
-            <span class="eval-criterion-conf ${confCls}">${cr.overridden ? 'Reviewed' : (conf * 100).toFixed(0) + '%'}</span>
-            ${evToggle}
-            ${remarks}
-            ${evBody}
+        const notScored = isNotScored(cr);
+        const score = notScored ? '<span class="muted">—</span>' : Number(cr.score || 0).toFixed(1);
+        return `<div class="eval-criterion${notScored ? ' is-not-scored' : ''}">
+            <span class="eval-criterion-name">${esc(criterionLabel(cr))}</span>
+            <span class="eval-criterion-score">${score} <span class="max">/ ${Number(cr.max_score || 0).toFixed(0)}</span></span>
+            <span class="eval-criterion-conf ${confidenceClass(cr)}">${confidenceText(cr)}</span>
+            ${evItems.length ? `<button type="button" class="eval-evidence-toggle" aria-expanded="false" aria-controls="${evId}">${'Show what the AI looked at (' + evItems.length + ')'}</button>` : ''}
+            ${notScored ? '<p class="eval-criterion-remark">The AI couldn’t score this. It counts as 0 until you score it in Review.</p>'
+                        : cr.remarks ? `<p class="eval-criterion-remark">${esc(cr.remarks)}</p>` : ''}
+            ${evItems.length ? evidenceHtml(evItems, evId) : ''}
         </div>`;
+    }
+
+    function renderGradeSummary() {
+        const host = document.getElementById('gradeSummaryHost');
+        const ev = repository.evaluation_result;
+        if (!host) return;
+        if (!ev || !(ev.criterion_results || []).length) { host.innerHTML = ''; return; }
+        const m = markInfo();
+        const flagged = flaggedCriteria(ev);
+        const notScored = (ev.criterion_results || []).filter(isNotScored);
+        const rubric = repository.rubric;
+        const reviewText = m.reviewStatus === 'reviewed' ? 'Reviewed: your scores replace the AI’s'
+            : m.reviewStatus === 'in_review' ? 'Review started, not finished'
+            : m.reviewStatus === 'pending' ? 'Needs your review' : 'Not needed';
+        const provisional = !m.mismatch && (notScored.length > 0 || m.reviewStatus === 'pending' || m.reviewStatus === 'in_review');
+        const canReview = !m.mismatch && ((m.reviewStatus && m.reviewStatus !== 'reviewed') || notScored.length > 0) && flagged.length > 0;
+        const formula = m.points != null && m.maxPoints
+            ? `${Number(m.points).toFixed(1)} of ${Number(m.maxPoints).toFixed(0)} rubric points, scaled to 20`
+            : '';
+        host.innerHTML = `<section id="gradeSummary" class="grade-summary" aria-label="Mark">
+            <div class="grade-mark">
+                <span class="grade-mark-label">${m.reviewStatus === 'reviewed' ? 'Mark' : 'AI mark'}${provisional ? ' <span class="grade-chip is-warn" title="It may still change">Provisional</span>' : ''}</span>
+                <span class="grade-mark-value">${m.mark == null ? '—' : m.mark.toFixed(1)}<small>/20</small></span>
+                <span class="grade-mark-sub">${m.mismatch ? 'Can’t be used: scored with another rubric' : esc(band(m.mark)) + (formula ? ` · <span title="${Number(m.points).toFixed(1)} ÷ ${Number(m.maxPoints).toFixed(0)} × 20 = ${m.mark == null ? '' : m.mark.toFixed(1)}">${formula}</span>` : '')}</span>
+            </div>
+            <dl class="grade-facts">
+                <div><dt>Review</dt><dd>${reviewText}</dd></div>
+                <div><dt>To check</dt><dd>${flagged.length ? plural(flagged.length, 'criterion', 'criteria') + ': ' + flagged.slice(0, 3).map(c => esc(criterionLabel(c))).join(', ') + (flagged.length > 3 ? '…' : '') : 'Nothing'}</dd></div>
+                <div><dt>Rubric</dt><dd>${rubric ? `<a href="/rubrics/${rubric.version_id}">${esc(rubric.name)} · v${esc(rubric.version)}</a>` : '—'}</dd></div>
+                <div><dt>Evaluated</dt><dd>${repository.evaluated_at ? window.date(repository.evaluated_at) : '—'}</dd></div>
+            </dl>
+            ${canReview ? `<div class="grade-actions"><button type="button" class="primary-btn" data-tab="review">Check ${plural(flagged.length, 'flagged criterion', 'flagged criteria')}</button></div>`
+              : !m.mismatch && (m.reviewStatus === 'pending' || m.reviewStatus === 'in_review') ? `<div class="grade-actions"><button type="button" class="primary-btn" data-tab="review">Finish the review</button></div>` : ''}
+            <p class="grade-help">The AI flags a criterion when it’s less than 50% sure, or couldn’t score it. Scores you set in Review replace the AI’s. <a href="/help#marksTitle">How marks are worked out</a></p>
+        </section>`;
+    }
+
+    // What must be dealt with before this mark can be trusted, shown above every tab.
+    // Checks from the session's assignment setup (late commits, extra contributors, AI signals...).
+    // They don't change the mark; the ones marked "review" put the repository in the review queue.
+    function assignmentChecksHtml(ev) {
+        const checks = (ev && ev.assignment_checks) || [];
+        if (!checks.length) return '';
+        const review = checks.filter(c => c.level === 'review');
+        return '<section class="assignment-checks' + (review.length ? ' has-review' : '') + '" aria-labelledby="checksTitle">' +
+            '<h2 id="checksTitle">Assignment checks' + (review.length ? ' <span class="count-pill">' + review.length + ' to look at</span>' : '') + '</h2>' +
+            '<ul>' + checks.map(c => '<li class="' + (c.level === 'review' ? 'is-review' : 'is-info') + '"><strong>' + esc(c.title) + '</strong><span>' + esc(c.detail || '') + '</span></li>').join('') + '</ul>' +
+            '<p class="checks-help">From the session’s assignment setup. These don’t change the mark.</p></section>';
+    }
+
+    function renderGradingBanner() {
+        const host = document.getElementById('gradingBanner');
+        if (!host) return;
+        const r = repository, ev = r.evaluation_result, m = markInfo();
+        const sessionRubric = (r.session && r.session.rubric_name) || 'this session’s rubric';
+        let tone = '', title = '', text = '', action = '';
+        if (r.status === 'Failed') {
+            tone = 'is-risk'; title = 'The evaluation failed';
+            text = esc(r.error || 'The AI evaluation stopped before it finished.') + ' Evaluate it again once the cause is fixed.';
+            action = '<button type="button" class="secondary-btn" data-run="evaluate">Evaluate again</button>';
+        } else if (m.mismatch) {
+            tone = 'is-risk'; title = 'Scored with another rubric';
+            text = 'These scores use criteria from a different rubric than ' + esc(sessionRubric) + ', so the mark can’t be used or reviewed. Evaluate it again to mark it with the session’s rubric.';
+            action = '<button type="button" class="secondary-btn" data-run="reevaluate">Evaluate again</button>';
+        } else if (r.status === 'Completed' && !ev) {
+            tone = 'is-info'; title = 'Imported without an AI mark';
+            text = 'This repository came from an older report, so there is no mark to review. Evaluate it to mark it with ' + esc(sessionRubric) + '.';
+            action = '<button type="button" class="secondary-btn" data-run="evaluate">Evaluate now</button>';
+        } else if (ev) {
+            const notScored = (ev.criterion_results || []).filter(isNotScored);
+            if (notScored.length) {
+                tone = 'is-warn'; title = plural(notScored.length, 'criterion', 'criteria') + ' not scored';
+                text = 'The AI couldn’t score ' + notScored.map(c => esc(criterionLabel(c))).join(', ') + '. ' + (notScored.length === 1 ? 'It counts' : 'They count') + ' as 0, so the mark may go up once you score ' + (notScored.length === 1 ? 'it' : 'them') + '.';
+            }
+        }
+        host.innerHTML = (title ? `<div class="grading-banner ${tone}" role="status"><div><strong>${title}</strong><p>${text}</p></div>${action}</div>` : '') +
+            assignmentChecksHtml(ev);
     }
 
     function renderEvaluationDetailTab(evaluationResult) {
         const container = document.getElementById('evaluationContent');
         if (!container) return;
-        if (!evaluationResult || !evaluationResult.criterion_results || !evaluationResult.criterion_results.length) {
-            container.innerHTML = empty('No evaluation data', 'Run an evaluation to see per-criterion results.');
-            const oldHero = document.getElementById('evalHero');
-            if (oldHero) oldHero.remove();
+        if (!evaluationResult || !(evaluationResult.criterion_results || []).length) {
+            container.innerHTML = empty('No scores yet', repository.status === 'Completed'
+                ? 'This repository has no AI scores. Evaluate it to score each rubric criterion.'
+                : 'Scores for each rubric criterion appear here after the evaluation finishes.');
             return;
         }
-
-        const criteria = evaluationResult.criterion_results;
-
         const groups = {};
-        criteria.forEach(cr => {
-            const cat = cr.category_code || 'other';
-            if (!groups[cat]) groups[cat] = [];
-            groups[cat].push(cr);
-        });
-
-        const allScores = criteria.map(cr => Number(cr.score || 0));
-        const allMaxes = criteria.map(cr => Number(cr.max_score || 8));
-        const totalScore = allScores.reduce((s, v) => s + v, 0);
-        const totalMax = allMaxes.reduce((s, v) => s + v, 0);
-        const totalPct = totalMax > 0 ? (totalScore / totalMax * 100) : 0;
-
-        const passed = criteria.filter(cr => (Number(cr.confidence || 0) >= 0.7 || cr.overridden) && (Number(cr.score || 0) / Number(cr.max_score || 8)) >= 0.6).length;
-        const needsReview = criteria.filter(cr => {
-            if (cr.overridden) return false;
-            const c = Number(cr.confidence || 0);
-            const r = Number(cr.score || 0) / Number(cr.max_score || 8);
-            return (c >= 0.5 && c < 0.7) || (r >= 0.3 && r < 0.6);
-        }).length;
-        const avgConf = criteria.reduce((s, cr) => s + Number(cr.confidence || 0), 0) / criteria.length;
-        const grade = totalPct >= 90 ? 'A' : totalPct >= 80 ? 'B' : totalPct >= 70 ? 'C' : totalPct >= 60 ? 'D' : 'F';
-
-        const scoreTone = totalPct >= 70 ? 'pass' : totalPct >= 45 ? 'review' : 'fail';
-        const statusLabel = totalPct >= 70 ? 'Good' : totalPct >= 45 ? 'Needs review' : 'Needs attention';
-        const scoreColor = scoreTone === 'pass' ? 'var(--score-pass)' : scoreTone === 'review' ? 'var(--score-needs-review)' : 'var(--score-concerning)';
-        const lowConfKeys = evaluationResult.low_confidence_criteria || [];
-        const lowConfCount = lowConfKeys.filter(function(k) {
-            var parts = k.split('.');
-            var cat = parts.length > 1 ? parts[0] : '';
-            var key = parts.length > 1 ? parts[1] : k;
-            return !criteria.some(function(cr) { return (cr.category_code === cat || !cat) && (cr.criterion_key === key) && cr.overridden; });
-        }).length;
-
-        // ---- Hero: render at grid level to span both columns ----
-        const layout = document.querySelector('.repository-page-layout');
-        const oldHero = document.getElementById('evalHero');
-        if (oldHero) oldHero.remove();
-
-        if (!layout) return;
-
-        const heroHtml = `<div id="evalHero" class="eval-hero">
-            <div class="eval-hero-heading">Evaluation Summary</div>
-            <div class="eval-hero-body">
-                <div class="eval-hero-metrics">
-                    <div class="eval-hero-metric">
-                        <span class="eval-hero-metric-label">Overall Score</span>
-                        <span class="eval-hero-metric-value" style="color:${scoreColor}">${totalScore.toFixed(1)}<span class="eval-hero-metric-divider">/</span><span class="eval-hero-metric-total">${totalMax.toFixed(0)}</span></span>
-                    </div>
-                    <div class="eval-hero-metric">
-                        <span class="eval-hero-metric-label">Grade</span>
-                        <span class="eval-hero-metric-value" style="color:${scoreColor}">${grade}</span>
-                    </div>
-                    <div class="eval-hero-metric">
-                        <span class="eval-hero-metric-label">Categories</span>
-                        <span class="eval-hero-metric-value">${Object.keys(groups).length}</span>
-                    </div>
-                    <div class="eval-hero-metric">
-                        <span class="eval-hero-metric-label">Criteria</span>
-                        <span class="eval-hero-metric-value">${criteria.length}</span>
-                    </div>
-                    <div class="eval-hero-metric">
-                        <span class="eval-hero-metric-label">Confidence</span>
-                        <span class="eval-hero-metric-value">${(avgConf * 100).toFixed(0)}<span class="eval-hero-metric-pct">%</span></span>
-                    </div>
-                    <div class="eval-hero-metric">
-                        <span class="eval-hero-metric-label">Status</span>
-                        <span class="eval-hero-status-badge ${scoreTone}">${statusLabel}</span>
-                    </div>
-                </div>
-                <div class="eval-hero-footer">
-                    <span class="eval-hero-footer-item">Evaluated: ${repository.evaluated_at ? new Date(repository.evaluated_at).toLocaleDateString() : 'Never'}</span>
-                    <span class="eval-hero-footer-item">Files: ${(repository.ingestion && repository.ingestion.repo_stats && repository.ingestion.repo_stats.file_count) || repository.commit_count || 0}</span>
-                    <span class="eval-hero-footer-item">Manual Review: ${needsReview + lowConfCount}</span>
-                    <button class="eval-hero-review-btn" data-tab="review">Review scores</button>
-                </div>
-                <div class="eval-hero-actions">
-                    <button id="heroEvaluateButton" class="primary-btn">Re-evaluate</button>
-                    <a class="secondary-btn" id="heroReportLink" href="#">Download Report</a>
-                </div>
-            </div>
-        </div>`;
-
-        layout.insertAdjacentHTML('afterbegin', heroHtml);
-
-        // ---- Category sections ----
-        let catIdx = 0;
-        let html = '';
+        evaluationResult.criterion_results.forEach(cr => { (groups[cr.category_code || 'other'] = groups[cr.category_code || 'other'] || []).push(cr); });
+        const flaggedKeys = new Set(flaggedCriteria(evaluationResult).map(c => c.category_code + '.' + c.criterion_key));
+        let html = '', catIdx = 0;
         for (const [catCode, items] of Object.entries(groups)) {
-            const catTotal = items.reduce((sum, cr) => sum + Number(cr.score || 0), 0);
-            const catMax = items.reduce((sum, cr) => sum + Number(cr.max_score || 8), 0);
-            const catPct = catMax > 0 ? (catTotal / catMax * 100) : 0;
-            const catConf = items.reduce((s, cr) => s + Number(cr.confidence || 0), 0) / items.length;
-            const catConfCls = evalConfClass(catConf);
-            const catReviewCount = items.filter(cr => {
-                if (cr.overridden) return false;
-                const c = Number(cr.confidence || 0);
-                return c < 0.7 || cr.confidence_warning;
-            }).length;
+            const scored = items.filter(cr => !isNotScored(cr));
+            const catTotal = scored.reduce((sum, cr) => sum + Number(cr.score || 0), 0);
+            const catMax = items.reduce((sum, cr) => sum + Number(cr.max_score || 0), 0);
+            const catPct = catMax > 0 ? catTotal / catMax * 100 : 0;
+            const flagged = items.filter(cr => flaggedKeys.has(cr.category_code + '.' + cr.criterion_key)).length;
             const catId = 'cat-' + catIdx;
-
-            const catTone = catPct >= 70 ? 'var(--emerald)' : catPct >= 45 ? 'var(--amber)' : 'var(--red)';
-
-            const criteriaHtml = items.map((cr, i) => renderCriterionRow(cr, catIdx + '-' + i)).join('');
-
+            const tone = catPct >= 70 ? 'var(--emerald)' : catPct >= 45 ? 'var(--amber)' : 'var(--red)';
             html += `<article class="eval-category" id="${catId}">
-                <div class="eval-category-header" onclick="document.getElementById('${catId}').classList.toggle('open')">
-                    <span class="eval-category-toggle">\u25B8</span>
-                    <div class="eval-category-info">
-                        <span class="eval-category-code">${esc(catCode)}</span>
-                        <span class="eval-category-name">${esc(catCode.replace(/^C(\d+)$/, 'Category $1'))}</span>
-                        <div class="eval-category-meta">
-                            <span>${items.length} criter${items.length > 1 ? 'ia' : 'ion'}</span>
-                            ${catReviewCount > 0 ? `<span style="color:var(--score-needs-review)">${catReviewCount} need${catReviewCount > 1 ? '' : 's'} review</span>` : ''}
-                            <div class="eval-category-progress"><span style="width:${catPct}%;background:${catTone}"></span></div>
-                        </div>
-                    </div>
-                    <div class="eval-category-badges">
-                        <span class="eval-criterion-conf ${catConfCls}" style="font-size:.7rem">${(catConf * 100).toFixed(0)}%</span>
-                        <span class="eval-category-score" style="color:${catTone}">${catTotal.toFixed(1)}<span style="font-weight:400;color:var(--muted);font-size:.72rem">/${catMax.toFixed(0)}</span></span>
-                    </div>
-                </div>
-                <div class="eval-category-body">${criteriaHtml}</div>
+                <button type="button" class="eval-category-header" aria-expanded="false" aria-controls="${catId}-body">
+                    <span class="eval-category-toggle" aria-hidden="true">▸</span>
+                    <span class="eval-category-info">
+                        <span class="eval-category-name">${esc(categoryLabel(catCode))}</span>
+                        <span class="eval-category-meta">${plural(items.length, 'criterion', 'criteria')}${flagged ? ` · <span class="is-warn">${flagged} flagged</span>` : ''}</span>
+                    </span>
+                    <span class="eval-category-progress" aria-hidden="true"><span style="width:${catPct}%;background:${tone}"></span></span>
+                    <span class="eval-category-score">${catTotal.toFixed(1)}<span class="max">/${catMax.toFixed(0)}</span></span>
+                </button>
+                <div class="eval-category-body" id="${catId}-body">${items.map((cr, i) => renderCriterionRow(cr, catIdx + '-' + i)).join('')}</div>
             </article>`;
-
             catIdx++;
         }
-
         container.innerHTML = html;
+    }
+
+    // What this tab measures against: individual or team work, and whether PRs were expected.
+    function expectationNote(mode, setup, people, prsExpected) {
+        if (!mode) {
+            return '<p class="card-note is-warn collab-expect">This session has no assignment setup, so individual or team work is guessed from how many people committed. Add the setup on the session page.</p>';
+        }
+        const parts = [];
+        if (mode === 'individual') {
+            parts.push('Individual assignment: one person is expected, so team measures aren’t shown.');
+            if (people > 1) parts.push('<strong>' + people + ' people committed</strong>; check whose work this is.');
+        } else {
+            const size = setup.team_size;
+            parts.push('Team assignment' + (size ? ' of ' + size + ' students' : '') + ': every member is expected to commit.');
+            if (size && people < size) parts.push('<strong>Only ' + people + ' of ' + size + ' committed.</strong>');
+        }
+        if (!prsExpected) parts.push('Pull requests weren’t required, so code reviews aren’t shown.');
+        const warn = (mode === 'individual' && people > 1) || (mode === 'team' && setup.team_size && people < setup.team_size);
+        return '<p class="card-note collab-expect' + (warn ? ' is-warn' : '') + '">' + parts.join(' ') + '</p>';
     }
 
     function renderCollaborationTab() {
@@ -261,19 +308,26 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const totalCommits = gm.commits_count || commits.length || 0;
         const totalContributors = contributors.length || 0;
-        const isSolo = totalContributors <= 1;
+        // The session's assignment setup decides what is expected; without it, guess from the contributor count.
+        const setup = (repository.session && repository.session.settings) || {};
+        const mode = setup.work_mode || null;
+        const individual = mode === 'individual';
+        const isSolo = individual || (!mode && totalContributors <= 1);
+        const prsExpected = mode ? !!setup.git_workflow : true;
 
         if (!totalCommits && !totalContributors && !prs.length && !issues.length) {
-            container.innerHTML = empty('No collaboration data', 'GitHub metadata unavailable. Ensure GITHUB_TOKEN is configured and the repository is accessible.');
+            container.innerHTML = empty('No commit history', 'GitHub didn’t return this repository’s history. It may be private, or GitHub’s limit for anonymous requests was reached; an admin can add a GitHub token.');
             return;
         }
+        // Team panels only make sense for team work (or, with no setup, when several people committed).
+        const team = mode === 'team' || (!mode && totalContributors > 1);
 
         // ---- Build all sections ----
         let html = '';
 
         // 1. KPI row — compact stat pills with secondary metrics
         const latestCommitDate = commits.length
-            ? new Date(Math.max(...commits.filter(c => c.date).map(c => new Date(c.date)))).toLocaleDateString()
+            ? window.dateShort(Math.max(...commits.filter(c => c.date).map(c => new Date(c.date))))
             : '\u2014';
         const mergedPRs = prs.filter(p => (p.state || '').toLowerCase() === 'merged' || p.merged).length;
         const openPRs = prs.filter(p => (p.state || '').toLowerCase() === 'open').length;
@@ -281,39 +335,42 @@ document.addEventListener('DOMContentLoaded', () => {
         const openIssues = issues.filter(i => (i.state || '').toLowerCase() === 'open').length;
         const activeContributors = contributors.filter(c => (c.contributions || 0) > 0).length;
 
+        const prCount = prs.length || gm.pull_requests_count || 0, issueCount = issues.length || gm.issues_count || 0;
         html += '<div class="stat-pills">' +
-            '<div class="stat-pill violet"><span class="stat-pill-value">' + totalCommits + '</span><span class="stat-pill-label">Total commits</span><span class="stat-pill-sub">Latest: ' + latestCommitDate + '</span></div>' +
-            '<div class="stat-pill blue"><span class="stat-pill-value">' + (prs.length || gm.pull_requests_count || 0) + '</span><span class="stat-pill-label">Pull requests</span><span class="stat-pill-sub">' + openPRs + ' open \u00B7 ' + mergedPRs + ' merged</span></div>' +
-            '<div class="stat-pill green"><span class="stat-pill-value">' + (issues.length || gm.issues_count || 0) + '</span><span class="stat-pill-label">Issues</span><span class="stat-pill-sub">' + openIssues + ' open \u00B7 ' + closedIssues + ' closed</span></div>' +
-            '<div class="stat-pill amber"><span class="stat-pill-value">' + totalContributors + '</span><span class="stat-pill-label">Contributors</span><span class="stat-pill-sub">' + activeContributors + ' active</span></div>' +
+            '<div class="stat-pill violet"><span class="stat-pill-value">' + totalCommits + '</span><span class="stat-pill-label">Commits</span><span class="stat-pill-sub">Latest: ' + latestCommitDate + '</span></div>' +
+            '<div class="stat-pill amber"><span class="stat-pill-value">' + totalContributors + '</span><span class="stat-pill-label">' + (totalContributors === 1 ? 'Person' : 'People') + ' who committed</span><span class="stat-pill-sub">' + activeContributors + ' active</span></div>' +
+            (team || prCount ? '<div class="stat-pill blue"><span class="stat-pill-value">' + prCount + '</span><span class="stat-pill-label">Pull requests</span><span class="stat-pill-sub">' + openPRs + ' open · ' + mergedPRs + ' merged</span></div>' : '') +
+            (team || issueCount ? '<div class="stat-pill green"><span class="stat-pill-value">' + issueCount + '</span><span class="stat-pill-label">Issues</span><span class="stat-pill-sub">' + openIssues + ' open · ' + closedIssues + ' closed</span></div>' : '') +
         '</div>';
 
-        // 2. Contribution Balance / Equity Waterfall
-        html += buildEquityWaterfall(contributors, totalCommits, isSolo);
+        html += expectationNote(mode, setup, totalContributors, prsExpected);
 
-        // 3. Contributor Cards
-        html += buildContributorCards(contributors, commits, prs, totalCommits, isSolo);
-
-        // 4. Collaboration Timeline
-        html += buildTimeline(commits, contributors, isSolo);
-
-        // 5. Collaboration Network (multi-contributor only)
-        if (!isSolo) html += buildNetwork(contributors, commits);
-
-        // 6. Code Review Participation
-        html += buildReviewSection(prs, contributors, isSolo);
-
-        // 7. Collaboration Health Score
-        html += buildHealthScore(contributors, commits, prs, collabTable, isSolo);
+        if (team) {
+            html += buildEquityWaterfall(contributors, totalCommits, false);
+            html += buildContributorCards(contributors, commits, prs, totalCommits, false);
+            html += buildTimeline(commits, contributors, false);
+            html += buildNetwork(contributors, commits);
+            if (prsExpected) html += buildReviewSection(prs, contributors, false);
+            html += buildHealthScore(contributors, commits, prs, collabTable, false);
+        } else {
+            // Solo work: when the work happened is what matters; team metrics would only mislead.
+            html += buildTimeline(commits, contributors, true);
+        }
 
         // 8. AI Collaboration Summary
         const collabAgent = ev.collaboration || {};
         if (collabAgent.summary) {
-            html += '<article class="panel collaboration-summary"><div class="panel-header"><div><p class="eyebrow">AI Assessment</p><h2>Collaboration summary</h2></div></div>' +
+            html += '<article class="panel collaboration-summary"><div class="panel-header"><h2>Collaboration summary</h2></div>' +
                 '<div class="ai-summary-body"><p>' + esc(collabAgent.summary) + '</p></div></article>';
         }
 
         container.innerHTML = html;
+    }
+
+    // Big open-source histories can have dozens of committers: show the main ones and count the rest.
+    const TOP = 10;
+    function moreNote(total, shown, what) {
+        return total > shown ? '<p class="collab-note">…and ' + (total - shown) + ' more ' + what + ' with smaller shares.</p>' : '';
     }
 
     // ------------------------------------------------------------------
@@ -325,15 +382,15 @@ document.addEventListener('DOMContentLoaded', () => {
         const bars = contributors.map(c => {
             const val = c.contributions || 0;
             const pct = totalContribs > 0 ? (val / totalContribs * 100) : 0;
-            const flag = pct > 0 && pct < 10 ? '<span class="freeride-flag" title="Contributor made less than 10% of total work">&#9888; under 10%</span>' : '';
+            const flag = pct > 0 && pct < 10 ? '<span class="freeride-flag">under 10% of the work</span>' : '';
             return { name: c.login || c.author || c.name || 'Unknown', pct, val, flag };
         }).sort((a, b) => b.pct - a.pct);
 
         const gini = computeGini(bars.map(b => b.val));
         const giniLabel = gini > 0.4 ? 'high' : gini > 0.25 ? 'moderate' : 'low';
-        const giniBadge = `<span class="gini-badge gini-${giniLabel}">Gini: ${gini.toFixed(2)}</span>`;
+        const giniBadge = `<span class="gini-badge gini-${giniLabel}">${gini > 0.4 ? 'Very uneven' : gini > 0.25 ? 'Somewhat uneven' : 'Evenly shared'}</span>`;
 
-        const barHtml = bars.map(b => `
+        const barHtml = bars.slice(0, TOP).map(b => `
             <div class="equity-row">
                 <span class="equity-name">${esc(b.name)}${b.flag}</span>
                 <div class="equity-bar-track">
@@ -343,12 +400,13 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>
         `).join('');
 
-        const soloNote = isSolo ? '<p class="collab-note">Solo project \u2014 single contributor, full ownership.</p>' : '';
-        const warning = gini > 0.4 ? '<div class="warning-strip">! High inequality (Gini > 0.4) \u2014 workload may be unbalanced</div>' : '';
+        const soloNote = '';
+        const warning = gini > 0.4 ? '<p class="card-note is-warn">One or two people did most of the work. Check that each member contributed.</p>' : '';
 
-        return '<article class="panel"><div class="panel-header"><div><p class="eyebrow">Work distribution</p><h2>Contribution equity</h2></div>' + giniBadge + '</div>' +
+        return '<article class="panel"><div class="panel-header"><h2>Share of the work</h2>' + giniBadge + '</div>' +
+            '<p class="collab-note">Each person’s share of the commits.</p>' +
             soloNote + warning +
-            '<div class="equity-chart">' + barHtml + '</div></article>';
+            '<div class="equity-chart">' + barHtml + '</div>' + moreNote(bars.length, TOP, 'people') + '</article>';
     }
 
     function computeGini(values) {
@@ -368,7 +426,8 @@ document.addEventListener('DOMContentLoaded', () => {
     function buildContributorCards(contributors, commits, prs, totalCommits, isSolo) {
         if (!contributors.length && !commits.length) return '';
 
-        const cards = contributors.length ? contributors.map(c => {
+        const ranked = contributors.slice().sort((a, b) => (b.contributions || 0) - (a.contributions || 0));
+        const cards = ranked.length ? ranked.slice(0, 8).map(c => {
             const name = c.login || c.author || c.name || 'Unknown';
             const contribs = c.contributions || 0;
             const pct = totalCommits > 0 ? (contribs / totalCommits * 100) : 0;
@@ -384,7 +443,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const density = uniqueDays > 0
                 ? `<span class="contrib-density">Active ${uniqueDays} day${uniqueDays > 1 ? 's' : ''}</span>`
                 : '';
-            const lastActive = recentDate ? `<span class="contrib-last">Last: ${recentDate.toLocaleDateString()}</span>` : '';
+            const lastActive = recentDate ? `<span class="contrib-last">Last: ${window.dateShort(recentDate)}</span>` : '';
 
             const spark = buildSparkline(commitDates);
 
@@ -399,9 +458,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 </div>
                 ${spark}
                 <div class="contrib-stats">
-                    <div><span>Commits</span><strong>${byAuthor.length || contribs}</strong></div>
-                    <div><span>PRs authored</span><strong>${authored}</strong></div>
-                    <div><span>PRs reviewed</span><strong>${reviewed}</strong></div>
+                    <div><span>Commits</span><strong>${contribs || byAuthor.length}</strong></div>
+                    <div><span>Pull requests</span><strong>${authored}</strong></div>
+                    <div><span>Reviews given</span><strong>${reviewed}</strong></div>
                 </div>
             </article>`;
         }).join('') : '';
@@ -410,9 +469,9 @@ document.addEventListener('DOMContentLoaded', () => {
             ? '<p class="collab-note">Solo project \u2014 all work attributed to the repository owner.</p>'
             : '';
 
-        return '<article class="panel contrib-card-grid-wrapper"><div class="panel-header"><div><p class="eyebrow">Individual contribution</p><h2>Contributor profiles</h2></div></div>' +
+        return '<article class="panel contrib-card-grid-wrapper"><div class="panel-header"><h2>Contributor profiles</h2></div>' +
             soloMsg +
-            '<div class="contrib-card-grid">' + (cards || '<div class="polished-empty compact"><strong>No contributor data</strong><p>Contributor information not available for this repository.</p></div>') + '</div></article>';
+            '<div class="contrib-card-grid">' + (cards || '<div class="polished-empty compact"><strong>No contributor data</strong><p>GitHub didn’t list who committed.</p></div>') + '</div>' + moreNote(ranked.length, 8, 'people') + '</article>';
     }
 
     function buildSparkline(dates) {
@@ -455,7 +514,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (key && !authorColorMap[key]) authorColorMap[key] = authorColors[colorIdx++ % authorColors.length];
         });
 
-        const authorBands = contributors.map(c => {
+        const authorBands = contributors.slice().sort((a, b) => (b.contributions || 0) - (a.contributions || 0)).slice(0, TOP).map(c => {
             const key = (c.login || c.author || c.name || '').toLowerCase();
             const color = authorColorMap[key] || '#6366f1';
             const authorDates = commits.filter(cm => (cm.author || '').toLowerCase() === key).map(cm => new Date(cm.date).toDateString());
@@ -490,12 +549,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const lastMinute = detectLastMinute(commits);
         const lastMinuteWarning = lastMinute
-            ? `<div class="warning-strip">! ${lastMinute.pct}% of commits in final ${lastMinute.days} day${lastMinute.days > 1 ? 's' : ''} before deadline</div>`
+            ? `<div class="warning-strip">${lastMinute.pct}% of the commits came in the last ${plural(lastMinute.days, 'day')} of work</div>`
             : '';
 
-        return '<article class="panel"><div class="panel-header"><div><p class="eyebrow">Activity distribution</p><h2>Collaboration timeline</h2></div><span class="badge-muted">' + totalDays + ' active days</span></div>' +
+        return '<article class="panel"><div class="panel-header"><h2>' + (isSolo ? 'When the work happened' : 'Who worked when') + '</h2><span class="badge-muted">' + plural(totalDays, 'active day') + '</span></div>' +
             lastMinuteWarning +
-            '<div class="timeline-gantt">' + ganttHtml + '</div>' +
+            '<div class="timeline-gantt">' + ganttHtml + '</div>' + moreNote(contributors.length, TOP, 'people') +
             hasActivity +
             '<div class="timeline-heatmap"><span class="heat-label">Activity</span><div class="heat-track">' + heatmap + '</div></div></article>';
     }
@@ -576,13 +635,13 @@ document.addEventListener('DOMContentLoaded', () => {
         const centerNode = `<div class="network-node network-center" style="left:${150 - centerSize / 2}px;top:${100 - centerSize / 2}px;width:${centerSize}px;height:${centerSize}px;font-size:${Math.max(10, centerSize * 0.32)}px" title="${esc(center.name)} (${center.weight} commits)">${esc(center.name[0] || '?').toUpperCase()}</div>`;
 
         const isolatedMsg = isolated.length > 1
-            ? `<div class="warning-strip">! ${isolated.length - 1} contributor${isolated.length > 2 ? 's' : ''} isolated \u2014 connected only through ${esc(center.name)}</div>`
+            ? `<div class="warning-strip">${plural(isolated.length - 1, 'person', 'people')} never changed the same files as anyone else</div>`
             : '';
 
-        return '<article class="panel"><div class="panel-header"><div><p class="eyebrow">Team structure</p><h2>Collaboration network</h2></div></div>' +
+        return '<article class="panel"><div class="panel-header"><h2>Who worked on the same files</h2></div>' +
             isolatedMsg +
             '<div class="network-canvas" style="height:220px;position:relative">' + centerNode + orbitHtml + '</div>' +
-            '<div class="network-legend"><span class="legend-dot" style="background:#6366f1"></span> Contributors <span class="legend-sep">|</span> Larger node = more commits</div></article>';
+            '<div class="network-legend"><span class="legend-dot" style="background:#6366f1"></span> Each circle is a person; bigger means more commits</div></article>';
     }
 
     // ------------------------------------------------------------------
@@ -591,8 +650,8 @@ document.addEventListener('DOMContentLoaded', () => {
     function buildReviewSection(prs, contributors, isSolo) {
         if (!prs.length) {
             return isSolo
-                ? '<article class="panel"><div class="panel-header"><div><p class="eyebrow">Peer review</p><h2>Code review participation</h2></div></div><p class="collab-note">No pull request data \u2014 solo project or direct-push workflow used.</p></article>'
-                : '<article class="panel"><div class="panel-header"><div><p class="eyebrow">Peer review</p><h2>Code review participation</h2></div></div><p class="collab-note">No pull requests found \u2014 team may use direct-push workflow.</p></article>';
+                ? '<article class="panel"><div class="panel-header"><h2>Reviewing each other’s code</h2></div><p class="collab-note">No pull requests: changes went straight into the project.</p></article>'
+                : '<article class="panel"><div class="panel-header"><h2>Reviewing each other’s code</h2></div><p class="collab-note">No pull requests: the team put changes straight into the project, so nobody reviewed each other’s code.</p></article>';
         }
 
         const reviewerCounts = {};
@@ -615,7 +674,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const allNames = new Set([...Object.keys(authorCounts), ...Object.keys(reviewerCounts), ...contributors.map(c => (c.login || c.author || c.name || '').toLowerCase()).filter(Boolean)]);
         const reviewRate = prs.length > 0 ? Math.round(totalReviewed / prs.length * 100) : 0;
 
-        const tableRows = Array.from(allNames).filter(Boolean).map(name => {
+        const people = Array.from(allNames).filter(Boolean)
+            .sort((a, b) => ((authorCounts[b] || 0) + (reviewerCounts[b] || 0)) - ((authorCounts[a] || 0) + (reviewerCounts[a] || 0)));
+        const tableRows = people.slice(0, TOP).map(name => {
             const authored = authorCounts[name] || 0;
             const reviewed = reviewerCounts[name] || 0;
             const comments = reviewComments[name] || 0;
@@ -625,17 +686,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 <span class="review-author">${esc(name.charAt(0).toUpperCase() + name.slice(1))}</span>
                 <span>${authored}</span>
                 <span>${reviewed}</span>
-                <span class="${shallow ? 'review-shallow' : ''}">${commentsPerReview}${shallow ? ' &#9888;' : ''}</span>
+                <span class="${shallow ? 'review-shallow' : ''}"${shallow ? ' title="Fewer than one comment per review"' : ''}>${commentsPerReview}</span>
             </div>`;
         }).join('');
 
         const reviewWarning = reviewRate < 60
-            ? `<div class="warning-strip">! Review rate ${reviewRate}% \u2014 ${prs.length - totalReviewed} PRs merged without review</div>`
+            ? `<div class="warning-strip">${plural(prs.length - totalReviewed, 'pull request')} merged without anyone reviewing ${prs.length - totalReviewed === 1 ? 'it' : 'them'}</div>`
             : '';
 
-        return '<article class="panel"><div class="panel-header"><div><p class="eyebrow">Peer review</p><h2>Code review participation</h2></div><span class="badge-muted">' + reviewRate + '% review rate</span></div>' +
+        return '<article class="panel"><div class="panel-header"><h2>Reviewing each other’s code</h2><span class="badge-muted">' + reviewRate + '% reviewed</span></div>' +
             reviewWarning +
-            '<div class="review-grid"><div class="review-header"><span>Contributor</span><span>Authored</span><span>Reviewed</span><span>Comments/PR</span></div>' + tableRows + '</div></article>';
+            '<div class="review-grid"><div class="review-header"><span>Person</span><span>Opened</span><span>Reviewed</span><span>Comments per review</span></div>' + tableRows + '</div>' + moreNote(people.length, TOP, 'people') + '</article>';
     }
 
     // ------------------------------------------------------------------
@@ -654,11 +715,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const consistencyScore = computeConsistencyScore(commits);
 
         const factors = [
-            { label: 'Balance', score: balanceScore, desc: balanceScore > 70 ? 'Good' : balanceScore > 40 ? 'Needs review' : 'Uneven' },
-            { label: 'Reviews', score: reviewScore, desc: reviewScore > 70 ? 'Good' : reviewScore > 40 ? 'Needs' : 'Low' },
-            { label: 'Overlap', score: overlapScore, desc: overlapScore > 70 ? 'Great' : overlapScore > 40 ? 'Moderate' : 'Siloed' },
-            { label: 'Consistency', score: consistencyScore, desc: consistencyScore > 70 ? 'Steady' : consistencyScore > 40 ? 'Bursty' : 'Last-minute' },
-            { label: 'Bus factor', score: busFactorScore, desc: busFactorScore > 70 ? 'Distributed' : busFactorScore > 40 ? 'Concentrated' : 'Single-owner' },
+            { label: 'Work shared evenly', score: balanceScore, desc: balanceScore > 70 ? 'Yes' : balanceScore > 40 ? 'Partly' : 'No' },
+            { label: 'Code reviewed', score: reviewScore, desc: reviewScore > 70 ? 'Usually' : reviewScore > 40 ? 'Sometimes' : 'Rarely' },
+            { label: 'Worked together', score: overlapScore, desc: overlapScore > 70 ? 'Often' : overlapScore > 40 ? 'Sometimes' : 'Separately' },
+            { label: 'Steady work', score: consistencyScore, desc: consistencyScore > 70 ? 'Steady' : consistencyScore > 40 ? 'In bursts' : 'Last minute' },
+            { label: 'Not reliant on one person', score: busFactorScore, desc: busFactorScore > 70 ? 'Yes' : busFactorScore > 40 ? 'Partly' : 'No' },
         ];
 
         const total = factors.reduce((s, f) => s + f.score, 0);
@@ -676,7 +737,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }).join('');
 
         const badgeClass = health >= 70 ? 'health-badge-good' : health >= 45 ? 'health-badge-warning' : 'health-badge-danger';
-        return '<article class="panel"><div class="panel-header"><div><p class="eyebrow">Overall assessment</p><h2>Collaboration health</h2></div><span class="health-total-badge ' + badgeClass + '">' + health + '/100</span></div>' +
+        return '<article class="panel"><div class="panel-header"><h2>Teamwork signals</h2><span class="health-total-badge ' + badgeClass + '">' + health + '/100</span></div>' +
+            '<p class="collab-note">Five signals read from the commit history, each out of 100, and their average. Not part of the mark.</p>' +
             '<div class="health-factors">' + barHtml + '</div></article>';
     }
 
@@ -709,548 +771,139 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // ------------------------------------------------------------------
-    //   Code Quality Tab — AI Assessment Report
+    //   Overview: the AI's assessment in plain terms
     // ------------------------------------------------------------------
 
-    // Plain-language labels for known rubric category codes.
-    // Falls back to the code itself when a category is not in this map
-    // (staff can define arbitrary category codes).
-    const KNOWN_CATEGORIES = {
-        C1: { label: 'Project Organization', desc: 'Structure, file layout, and project conventions' },
-        C2: { label: 'Documentation Quality', desc: 'README, inline comments, and explanatory content' },
-        C3: { label: 'Code Clarity', desc: 'Readability, naming, and how easy the code is to follow' },
-        C4: { label: 'Testing Practices', desc: 'Test coverage, test structure, and quality assurance' },
-        C5: { label: 'Maintainability', desc: 'Modularity, extensibility, and long-term upkeep' },
-    };
-
-    function getCategoryInfo(code) {
-        return KNOWN_CATEGORIES[code] || { label: code.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()), desc: '' };
-    }
-
-    // Plain-language labels for internal rubric criterion keys
-    const CRITERION_LABELS = {
-        repository_structure: 'Project layout & conventions',
-        coding_standards: 'Code style & consistency',
-        modularity: 'Modular design',
-        readability: 'Code readability',
-        documentation_quality: 'Documentation completeness',
-        readme_quality: 'README quality',
-        project_scope: 'Project scope & ambition',
-        testing_quality: 'Test coverage & quality',
-        code_organization: 'Code organization',
-        error_handling: 'Error handling',
-        naming_conventions: 'Naming conventions',
-        code_commenting: 'Code commenting',
-    };
-
-    function getCriterionLabel(key) {
-        return CRITERION_LABELS[key] || key.replace(/_/g, ' ');
-    }
-
-    function classifyScore(score, maxScore) {
-        const pct = maxScore > 0 ? score / maxScore : 0;
-        if (pct >= 0.8) return { tone: 'strong', label: 'Strong', color: 'var(--score-strong)' };
-        if (pct >= 0.6) return { tone: 'satisfactory', label: 'Satisfactory', color: 'var(--score-satisfactory)' };
-        if (pct >= 0.4) return { tone: 'needs-work', label: 'Needs work', color: 'var(--score-needs-review)' };
-        return { tone: 'concerning', label: 'Concerning', color: 'var(--score-concerning)' };
-    }
-
-    function assessConfidence(conf) {
-        return conf >= 0.7 ? 'High' : conf >= 0.5 ? 'Medium' : 'Low';
+    function assessmentCard(cr, kind) {
+        const pct = cr.max_score > 0 ? Number(cr.score) / Number(cr.max_score) * 100 : 0;
+        return `<div class="ai-${kind}-card">
+            <div class="ai-${kind}-head"><span class="ai-${kind}-dim">${esc(categoryLabel(cr.category_code))}</span><span class="ai-${kind}-criterion">${esc(criterionLabel(cr))}</span></div>
+            <div class="ai-${kind}-score"><span>${Number(cr.score).toFixed(1)}/${Number(cr.max_score || 0).toFixed(0)}</span><span class="ai-${kind}-pct">${pct.toFixed(0)}%</span></div>
+            ${cr.remarks ? `<p class="ai-${kind}-remark">${esc(cr.remarks)}</p>` : ''}
+        </div>`;
     }
 
     function renderOverviewTab(r, ev, er, criteria) {
         const container = document.getElementById('overviewContent');
         if (!container) return;
-
         if (!criteria || !criteria.length) {
-            container.innerHTML = empty('No assessment data', repository.status === 'Completed' ? 'Evaluation results are not available.' : 'Run an evaluation to generate an assessment.');
+            container.innerHTML = empty('No AI assessment',
+                r.status === 'Completed' ? 'This repository has no AI evaluation, so there are no strengths or areas for improvement to show.'
+                : r.status === 'Evaluating' ? 'The assessment appears here when the evaluation finishes.'
+                : 'Evaluate this repository to see the AI’s assessment against the rubric.');
             return;
         }
-
-        const allScores = criteria.map(cr => Number(cr.score || 0));
-        const allMaxes = criteria.map(cr => Number(cr.max_score || 8));
-        const totalScore = allScores.reduce((s, v) => s + v, 0);
-        const totalMax = allMaxes.reduce((s, v) => s + v, 0);
-        const totalPct = totalMax > 0 ? (totalScore / totalMax * 100) : 0;
-        const overallTone = classifyScore(totalScore, totalMax);
-        const grade = totalPct >= 90 ? 'A' : totalPct >= 80 ? 'B' : totalPct >= 70 ? 'C' : totalPct >= 60 ? 'D' : 'F';
-        const avgConf = criteria.reduce((s, cr) => s + Number(cr.confidence || 0), 0) / criteria.length;
-        const lowConfCount = criteria.filter(cr => Number(cr.confidence || 0) < 0.5 && !cr.overridden).length;
-        const needsReview = criteria.filter(cr => Number(cr.confidence || 0) < 0.7 && !cr.overridden).length;
-        const overallRemarks = er.overall_remarks || '';
-
-        const sorted = criteria.slice().sort((a, b) => {
-            const ap = a.max_score > 0 ? Number(a.score) / Number(a.max_score) : 0;
-            const bp = b.max_score > 0 ? Number(b.score) / Number(b.max_score) : 0;
-            return bp - ap;
-        });
-        const strengths = sorted.filter(c => c.max_score > 0 && Number(c.score) / Number(c.max_score) >= 0.7);
-        const concerns = sorted.filter(c => c.max_score > 0 && Number(c.score) / Number(c.max_score) < 0.5);
-
-        const scoreColor = overallTone.tone === 'strong' ? 'var(--score-strong)'
-            : overallTone.tone === 'satisfactory' ? 'var(--score-satisfactory)'
-            : overallTone.tone === 'needs-work' ? 'var(--score-needs-review)' : 'var(--score-concerning)';
-
+        const ratio = cr => cr.max_score > 0 ? Number(cr.score) / Number(cr.max_score) : 0;
+        const scored = criteria.filter(cr => !isNotScored(cr));
+        const strengths = scored.filter(cr => ratio(cr) >= 0.7).sort((a, b) => ratio(b) - ratio(a));
+        const concerns = scored.filter(cr => ratio(cr) < 0.5).sort((a, b) => ratio(a) - ratio(b));
+        const notScored = criteria.filter(isNotScored);
+        const summary = (er && (er.summary || er.overall_remarks)) || '';
+        const summaryFailed = /failed after retries|generation failed|could not generate/i.test(summary);
         let html = '';
-
-        // ================================================================
-        // 1. Executive Summary
-        // ================================================================
-        const verdict = totalPct >= 70
-            ? 'This submission demonstrates a satisfactory level of quality across the evaluated dimensions. The project meets expected standards and is generally well-constructed.'
-            : totalPct >= 45
-            ? 'This submission shows potential but has several areas that would benefit from focused improvement before final evaluation.'
-            : 'This submission needs significant attention across multiple quality dimensions. Substantial revisions are recommended.';
-
-        html += '<article class="ai-section">';
-        html += '<div class="ai-section-header"><h2>Executive Summary</h2></div>';
-        html += '<p class="ai-summary-text" style="font-size:.95rem">' + verdict + ' The evaluation identified ' + strengths.length + ' ' + (strengths.length === 1 ? 'strength' : 'strengths') + ' and ' + concerns.length + ' ' + (concerns.length === 1 ? 'area' : 'areas') + ' for improvement.</p>';
-        html += '<div class="ai-verdict-row">';
-        var vChips = [
-            { label: 'Overall', value: overallTone.label, color: scoreColor },
-            { label: 'Grade', value: grade, color: totalPct >= 70 ? 'var(--score-strong)' : totalPct >= 45 ? 'var(--score-needs-review)' : 'var(--score-concerning)' },
-            { label: 'Confidence', value: assessConfidence(avgConf), color: avgConf >= 0.7 ? 'var(--score-strong)' : avgConf >= 0.5 ? 'var(--score-needs-review)' : 'var(--score-concerning)' },
-        ];
-        if (needsReview > 0) vChips.push({ label: 'Review needed', value: needsReview + ' item' + (needsReview > 1 ? 's' : ''), color: 'var(--score-concerning)' });
-        vChips.forEach(function (v) {
-            html += '<span class="ai-verdict-chip"><span class="ai-verdict-dot" style="background:' + v.color + '"></span>' + esc(v.label) + ': <strong>' + esc(v.value) + '</strong></span>';
-        });
-        html += '</div></article>';
-
-        // ================================================================
-        // 2. Overall Assessment — Hero
-        // ================================================================
-        html += '<article class="ov-assessment">';
-        html += '<div class="ov-assessment-grade" style="color:' + scoreColor + '">' + grade + '</div>';
-        html += '<div class="ov-assessment-score"><span style="color:' + scoreColor + '">' + totalScore.toFixed(1) + '</span><span class="ov-assessment-max">/' + totalMax.toFixed(0) + '</span></div>';
-        html += '<div class="ov-assessment-bar"><div class="ov-assessment-bar-fill" style="width:' + totalPct + '%;background:' + scoreColor + '"></div></div>';
-        html += '<div class="ov-assessment-meta">';
-        html += '<span>Evaluated: ' + (r.evaluated_at ? new Date(r.evaluated_at).toLocaleDateString() : 'Never') + '</span>';
-        html += '<span>Status: ' + esc(r.status || 'Unknown') + '</span>';
-        if (needsReview > 0) html += '<span class="ov-review-flag">Manual review recommended</span>';
-        html += '</div>';
-        html += '<div class="ov-nav-row">';
-        html += '<button class="ov-nav-chip" data-tab="evaluation">View full evaluation breakdown \u2192</button>';
-        html += '<button class="ov-nav-chip secondary" data-tab="review">Review &amp; override scores \u2192</button>';
-        html += '</div>';
-        html += '</article>';
-
-        // ================================================================
-        // 3. Key Strengths — preview with navigation to Code Quality
-        // ================================================================
-        html += '<article class="ai-section"><div class="ai-section-header"><h2>Key Strengths</h2></div>';
-        if (strengths.length) {
-            html += '<div class="ai-card-grid">';
-            strengths.slice(0, 3).forEach(function (cr) {
-                var dim = getCategoryInfo(cr.category_code) || { label: cr.category_code, desc: '' };
-                html += '<div class="ai-strength-card">';
-                html += '<div class="ai-strength-head"><div><span class="ai-strength-dim">' + esc(dim.label) + '</span><span class="ai-strength-criterion">' + esc(getCriterionLabel(cr.criterion_key)) + '</span></div></div>';
-                html += '<div class="ai-strength-score"><span style="color:var(--score-strong)">' + Number(cr.score).toFixed(1) + '/' + Number(cr.max_score || 8).toFixed(0) + '</span><span class="ai-strength-pct">' + (cr.max_score > 0 ? (Number(cr.score) / Number(cr.max_score) * 100).toFixed(0) : 0) + '%</span></div>';
-                if (cr.remarks) html += '<p class="ai-strength-remark">' + esc(cr.remarks) + '</p>';
-                html += '</div>';
-            });
-            html += '</div>';
-            if (strengths.length > 3) {
-                html += '<p class="ov-nav-hint">+' + (strengths.length - 3) + ' more strength' + (strengths.length - 3 === 1 ? '' : 's') + '. <button class="ov-nav-link" data-tab="quality">See full assessment in Code Quality \u2192</button></p>';
-            } else {
-                html += '<p class="ov-nav-hint"><button class="ov-nav-link" data-tab="quality">View detailed assessment in Code Quality \u2192</button></p>';
-            }
-        } else {
-            html += '<div class="ai-empty-section"><p>No criteria scored above 70%.</p></div>';
+        if (summaryFailed) html += `<article class="ai-section"><div class="ai-section-header"><h2>AI summary</h2></div><p class="ai-summary-text muted">The AI couldn’t write a summary for this repository. The scores are still complete; evaluate it again if you want a summary.</p></article>`;
+        else if (summary) html += `<article class="ai-section"><div class="ai-section-header"><h2>AI summary</h2></div><p class="ai-summary-text">${esc(summary)}</p></article>`;
+        if (notScored.length) {
+            html += `<article class="ai-section"><div class="ai-section-header"><h2>Not scored by the AI</h2></div>
+                <p class="ai-summary-text">These count as 0 until you score them in Review. They are not a judgement of the student’s work.</p>
+                <ul class="not-scored-list">${notScored.map(cr => `<li><strong>${esc(criterionLabel(cr))}</strong><span>${esc(categoryLabel(cr.category_code))} · out of ${Number(cr.max_score || 0).toFixed(0)}</span></li>`).join('')}</ul></article>`;
         }
-        html += '</article>';
-
-        // ================================================================
-        // 4. Areas for Improvement — preview with navigation
-        // ================================================================
-        html += '<article class="ai-section"><div class="ai-section-header"><h2>Areas for Improvement</h2></div>';
-        if (concerns.length) {
-            html += '<div class="ai-card-grid">';
-            concerns.slice(0, 3).forEach(function (cr) {
-                var dim = getCategoryInfo(cr.category_code) || { label: cr.category_code, desc: '' };
-                var lowConf = Number(cr.confidence || 0) < 0.5;
-                html += '<div class="ai-concern-card' + (lowConf ? ' needs-review' : '') + '">';
-                html += '<div class="ai-concern-head"><div><span class="ai-concern-dim">' + esc(dim.label) + '</span><span class="ai-concern-criterion">' + esc(getCriterionLabel(cr.criterion_key)) + '</span></div></div>';
-                html += '<div class="ai-concern-score"><span style="color:var(--score-concerning)">' + Number(cr.score).toFixed(1) + '/' + Number(cr.max_score || 8).toFixed(0) + '</span><span class="ai-concern-pct">' + (cr.max_score > 0 ? (Number(cr.score) / Number(cr.max_score) * 100).toFixed(0) : 0) + '%</span></div>';
-                if (cr.remarks) html += '<p class="ai-concern-remark">' + esc(cr.remarks) + '</p>';
-                if (lowConf && !cr.overridden) html += '<span class="ai-needs-review-badge">Needs manual review</span>';
-                html += '</div>';
-            });
-            html += '</div>';
-            if (concerns.length > 3) {
-                html += '<p class="ov-nav-hint">+' + (concerns.length - 3) + ' more area' + (concerns.length - 3 === 1 ? '' : 's') + '. <button class="ov-nav-link" data-tab="evaluation">See all scores in Evaluation Detail \u2192</button></p>';
-            } else {
-                html += '<p class="ov-nav-hint"><button class="ov-nav-link" data-tab="evaluation">View per-criterion breakdown in Evaluation Detail \u2192</button></p>';
-            }
-        } else {
-            html += '<div class="ai-empty-section success"><p>All criteria scored at or above 50%. No critical concerns detected.</p></div>';
-        }
-        html += '</article>';
-
-        // ================================================================
-        // 5. Recommendations (top 3-5)
-        // ================================================================
-        if (overallRemarks || concerns.length) {
-            html += '<article class="ai-section"><div class="ai-section-header"><h2>Recommendations</h2></div>';
-            if (overallRemarks) {
-                html += '<div class="ai-recommendation-card"><div class="ai-rec-num">01</div><div><p class="ai-rec-text">' + esc(overallRemarks) + '</p></div></div>';
-            }
-            if (concerns.length) {
-                html += '<div class="ai-rec-context"><p>Based on the evaluation, prioritize improving these areas:</p></div>';
-                concerns.slice(0, 3).forEach(function (cr, i) {
-                    var dim = getCategoryInfo(cr.category_code) || { label: cr.category_code, desc: '' };
-                    var label = getCriterionLabel(cr.criterion_key);
-                    var suggestion = cr.remarks || 'Review and improve the ' + label.toLowerCase() + ' aspect.';
-                    var num = overallRemarks ? (i + 2) : (i + 1);
-                    html += '<div class="ai-recommendation-card"><div class="ai-rec-num">0' + num + '</div><div><span class="ai-rec-dim">' + esc(dim.label) + '</span><p class="ai-rec-text">' + esc(suggestion) + '</p></div></div>';
-                });
-            }
-            html += '</article>';
-        }
-
+        html += '<article class="ai-section"><div class="ai-section-header"><h2>Strengths</h2></div>' + (strengths.length
+            ? '<div class="ai-card-grid">' + strengths.slice(0, 4).map(cr => assessmentCard(cr, 'strength')).join('') + '</div>'
+            : '<p class="ai-empty-section">No criterion scored 70% or more.</p>') + '</article>';
+        html += '<article class="ai-section"><div class="ai-section-header"><h2>Areas for improvement</h2></div>' + (concerns.length
+            ? '<div class="ai-card-grid">' + concerns.slice(0, 4).map(cr => assessmentCard(cr, 'concern')).join('') + '</div>'
+            : '<p class="ai-empty-section success">Every scored criterion reached at least 50%.</p>') + '</article>';
+        html += `<p class="ov-nav-hint"><button type="button" class="ov-nav-link" data-tab="scores">See every criterion and what the AI based it on, in Scores →</button></p>
+            <p class="ai-report-footer">Written by the AI from the repository’s contents. Check the flagged criteria in Review before using the mark.</p>`;
         container.innerHTML = html;
     }
 
-    function renderCodeQualityTab(ev, er, criteria) {
-        const container = document.getElementById('qualityContent');
-        if (!container) return;
+    // ------------------------------------------------------------------
+    //   Page header and data
+    // ------------------------------------------------------------------
 
-        if (!criteria || !criteria.length) {
-            const note = repository && repository.status !== 'Completed'
-                ? 'Run evaluation to generate metrics.'
-                : 'Evaluation failed. Check errors and retry.';
-            container.innerHTML = empty('No assessment data', note);
-            return;
-        }
+    function renderHeader() {
+        const r = repository;
+        const session = r.session || {};
+        const repoName = String(r.repo_url || '').replace(/^https?:\/\/(www\.)?github\.com\//i, '').replace(/\.git$/i, '').replace(/\/$/, '');
+        document.title = r.roll_number + ' · ' + (session.name || 'Repository');
+        document.getElementById('sessionBack').href = '/sessions/' + sid;
+        document.getElementById('sessionBack').textContent = session.name || 'Session';
+        document.getElementById('crumbRoll').textContent = r.roll_number;
+        document.getElementById('repositoryTitle').textContent = r.roll_number;
+        document.getElementById('repositoryUrl').innerHTML = `<a href="${esc(r.repo_url)}" target="_blank" rel="noopener">${esc(repoName)}<span class="sr-only"> (opens GitHub in a new tab)</span> ↗</a>`;
+        const status = repositoryStatusLabel();
+        const badge = document.getElementById('repositoryStatus');
+        badge.textContent = status;
+        badge.className = 'status-badge ' + window.statusTone(status);
 
-        // ---- Calculate overall stats ----
-        const allScores = criteria.map(cr => Number(cr.score || 0));
-        const allMaxes = criteria.map(cr => Number(cr.max_score || 8));
-        const totalScore = allScores.reduce((s, v) => s + v, 0);
-        const totalMax = allMaxes.reduce((s, v) => s + v, 0);
-        const totalPct = totalMax > 0 ? (totalScore / totalMax * 100) : 0;
-        const overallTone = classifyScore(totalScore, totalMax);
-        const grade = totalPct >= 90 ? 'A' : totalPct >= 80 ? 'B' : totalPct >= 70 ? 'C' : totalPct >= 60 ? 'D' : 'F';
-        const avgConf = criteria.reduce((s, cr) => s + Number(cr.confidence || 0), 0) / criteria.length;
-        const lowConfCount = criteria.filter(cr => Number(cr.confidence || 0) < 0.5 && !cr.overridden).length;
-
-        // Group criteria by category
-        const groups = {};
-        criteria.forEach(cr => {
-            const cat = cr.category_code || 'other';
-            if (!groups[cat]) groups[cat] = [];
-            groups[cat].push(cr);
-        });
-
-        // Identify strengths (top-scoring criteria) and concerns (bottom-scoring)
-        const sorted = criteria.slice().sort((a, b) => {
-            const ap = a.max_score > 0 ? Number(a.score) / Number(a.max_score) : 0;
-            const bp = b.max_score > 0 ? Number(b.score) / Number(b.max_score) : 0;
-            return bp - ap;
-        });
-        const strengths = sorted.filter(c => c.max_score > 0 && Number(c.score) / Number(c.max_score) >= 0.7);
-        const concerns = sorted.filter(c => c.max_score > 0 && Number(c.score) / Number(c.max_score) < 0.5);
-
-        // Score color
-        const scoreColor = overallTone.tone === 'strong' ? 'var(--score-strong)'
-            : overallTone.tone === 'satisfactory' ? 'var(--score-satisfactory)'
-            : overallTone.tone === 'needs-work' ? 'var(--score-needs-review)' : 'var(--score-concerning)';
-
-        const gradeColor = totalPct >= 70 ? 'var(--score-strong)' : totalPct >= 45 ? 'var(--score-needs-review)' : 'var(--score-concerning)';
-
-        let html = '';
-
-        // ================================================================
-        // 2. Executive Summary
-        // ================================================================
-        const verdict = totalPct >= 70 ? 'This project demonstrates a satisfactory level of quality across the evaluated dimensions.'
-            : totalPct >= 45 ? 'This project shows potential but has several areas that would benefit from focused improvement.'
-            : 'This project needs significant attention across multiple quality dimensions.';
-
-        const strengthCount = strengths.length;
-        const concernCount = concerns.length;
-        const summaryDetail = strengthCount > 0
-            ? ' The evaluation identified ' + strengthCount + ' ' + (strengthCount === 1 ? 'strength' : 'strengths') + ' and ' + concernCount + ' ' + (concernCount === 1 ? 'area' : 'areas') + ' for improvement.'
+        const nb = r.neighbours || {};
+        const link = (n, dir) => n
+            ? `<a class="neighbour-link" href="/sessions/${sid}/repositories/${n.id}${n.needs_review ? '?tab=review' : ''}" rel="${dir === 'previous' ? 'prev' : 'next'}">${dir === 'previous' ? '← ' : ''}${esc(n.roll_number)}${dir === 'next' ? ' →' : ''}</a>`
             : '';
+        document.getElementById('neighbourNav').innerHTML = link(nb.previous, 'previous') + link(nb.next, 'next');
 
-        html += '<article class="ai-section"><div class="ai-section-header"><h2>Executive Summary</h2></div>';
-        html += '<p class="ai-summary-text">' + verdict + summaryDetail + '</p>';
+        const running = r.status === 'Evaluating';
+        const done = r.status === 'Completed';
+        const scored = done && r.evaluation_result;
+        document.getElementById('repositoryActions').innerHTML =
+            (scored ? '<a class="secondary-btn" href="/sessions/' + sid + '/repositories/' + rid + '/report">Download PDF report</a>' : '') +
+            (running ? '' : '<button type="button" class="' + (scored ? 'secondary-btn' : 'primary-btn') + '" data-run="' + (scored ? 'reevaluate' : 'evaluate') + '">' + (scored ? 'Evaluate again…' : 'Evaluate now') + '</button>');
 
-        // Quick verdict badges
-        html += '<div class="ai-verdict-row">';
-        const verdicts = [
-            { label: 'Overall', value: overallTone.label, color: scoreColor },
-            { label: 'Grade', value: grade, color: gradeColor },
-            { label: 'Confidence', value: assessConfidence(avgConf), color: avgConf >= 0.7 ? 'var(--score-strong)' : avgConf >= 0.5 ? 'var(--score-needs-review)' : 'var(--score-concerning)' },
-        ];
-        if (lowConfCount) verdicts.push({ label: 'Manual review', value: lowConfCount + ' items', color: 'var(--score-concerning)' });
-        verdicts.forEach(v => {
-            html += '<span class="ai-verdict-chip"><span class="ai-verdict-dot" style="background:' + v.color + '"></span>' + esc(v.label) + ': <strong>' + esc(v.value) + '</strong></span>';
-        });
-        html += '</div></article>';
-
-        // ================================================================
-        // 4. Strengths (what's working well)
-        // ================================================================
-        html += '<article class="ai-section"><div class="ai-section-header"><h2>What\u2019s Working Well</h2></div>';
-        if (strengths.length) {
-            html += '<div class="ai-card-grid">';
-            strengths.forEach(cr => {
-                const dim = getCategoryInfo(cr.category_code) || { label: cr.category_code, icon: '', desc: '' };
-                const pct = cr.max_score > 0 ? (Number(cr.score) / Number(cr.max_score) * 100) : 0;
-                html += '<div class="ai-strength-card">';
-                html += '<div class="ai-strength-head"><div><span class="ai-strength-dim">' + esc(dim.label) + '</span><span class="ai-strength-criterion">' + esc(getCriterionLabel(cr.criterion_key)) + '</span></div></div>';
-                html += '<div class="ai-strength-score"><span style="color:var(--score-strong)">' + Number(cr.score).toFixed(1) + '/' + Number(cr.max_score || 8).toFixed(0) + '</span><span class="ai-strength-pct">' + pct.toFixed(0) + '%</span></div>';
-                if (cr.remarks) html += '<p class="ai-strength-remark">' + esc(cr.remarks) + '</p>';
-                html += '</div>';
-            });
-            html += '</div>';
-        } else {
-            html += '<div class="ai-empty-section"><p>No criteria scored above 70%. Review the concerns and recommendations below for improvement areas.</p></div>';
+        const progressPanel = document.getElementById('evalProgress');
+        progressPanel.hidden = !running;
+        if (running) {
+            const pct = Number(r.progress_pct) || 0;
+            document.getElementById('evalProgressLabel').textContent = (r.current_step || 'Evaluating') + ' · ' + pct + '%';
+            document.getElementById('evalProgressBar').style.width = pct + '%';
         }
-        html += '</article>';
-
-        // ================================================================
-        // 5. Concerns (areas for improvement)
-        // ================================================================
-        html += '<article class="ai-section"><div class="ai-section-header"><h2>Areas for Improvement</h2></div>';
-        if (concerns.length) {
-            html += '<div class="ai-card-grid">';
-            concerns.forEach(cr => {
-                const dim = getCategoryInfo(cr.category_code) || { label: cr.category_code, icon: '', desc: '' };
-                const pct = cr.max_score > 0 ? (Number(cr.score) / Number(cr.max_score) * 100) : 0;
-                const needReview = Number(cr.confidence || 0) < 0.5;
-                html += '<div class="ai-concern-card' + (needReview ? ' needs-review' : '') + '">';
-                html += '<div class="ai-concern-head"><div><span class="ai-concern-dim">' + esc(dim.label) + '</span><span class="ai-concern-criterion">' + esc(getCriterionLabel(cr.criterion_key)) + '</span></div></div>';
-                html += '<div class="ai-concern-score"><span style="color:var(--score-concerning)">' + Number(cr.score).toFixed(1) + '/' + Number(cr.max_score || 8).toFixed(0) + '</span><span class="ai-concern-pct">' + pct.toFixed(0) + '%</span></div>';
-                if (cr.remarks) html += '<p class="ai-concern-remark">' + esc(cr.remarks) + '</p>';
-                if (needReview && !cr.overridden) html += '<span class="ai-needs-review-badge">Needs manual review</span>';
-                html += '</div>';
-            });
-            html += '</div>';
-        } else {
-            html += '<div class="ai-empty-section success"><p>All criteria scored at or above 50%. No critical concerns detected.</p></div>';
-        }
-        html += '</article>';
-
-        // ================================================================
-        // 6. Recommendations
-        // ================================================================
-        const overallRemarks = er.overall_remarks || '';
-        if (overallRemarks || concerns.length) {
-            html += '<article class="ai-section"><div class="ai-section-header"><h2>Recommendations</h2></div>';
-
-            // Primary recommendation from overall remarks
-            if (overallRemarks) {
-                html += '<div class="ai-recommendation-card"><div class="ai-rec-num">01</div><div><p class="ai-rec-text">' + esc(overallRemarks) + '</p></div></div>';
-            }
-
-            // Auto-generated recommendations from concerns
-            if (concerns.length) {
-                html += '<div class="ai-rec-context"><p>Based on the evaluation, the following areas would benefit from attention:</p></div>';
-                concerns.slice(0, 3).forEach((cr, i) => {
-                    const dim = getCategoryInfo(cr.category_code) || { label: cr.category_code, icon: '' };
-                    const label = getCriterionLabel(cr.criterion_key);
-                    const suggestion = cr.remarks
-                        ? cr.remarks
-                        : 'Review and improve the ' + label.toLowerCase() + ' aspect of the project.';
-                    html += '<div class="ai-recommendation-card"><div class="ai-rec-num">0' + (i + 2) + '</div><div><span class="ai-rec-dim">' + esc(dim.label) + '</span><p class="ai-rec-text">' + esc(suggestion) + '</p></div></div>';
-                });
-            }
-            html += '</article>';
-        }
-
-        // ================================================================
-        // 7. Quality Dimensions — progressive disclosure
-        // ================================================================
-        html += '<article class="ai-section"><div class="ai-section-header"><h2>Quality Dimensions</h2><span class="ai-section-badge">Click to expand</span></div>';
-        html += '<p class="ai-dimensions-intro">Each dimension below groups related evaluation criteria. Click to view the detailed breakdown including scores and evidence.</p>';
-
-        let dimIdx = 0;
-        for (const [catCode, items] of Object.entries(groups)) {
-            const dim = getCategoryInfo(catCode) || { label: catCode, desc: '' };
-            const catTotal = items.reduce((sum, cr) => sum + Number(cr.score || 0), 0);
-            const catMax = items.reduce((sum, cr) => sum + Number(cr.max_score || 8), 0);
-            const catPct = catMax > 0 ? (catTotal / catMax * 100) : 0;
-            const tone = classifyScore(catTotal, catMax);
-            const dimId = 'ai-dim-' + dimIdx;
-            const reviewCount = items.filter(cr => {
-                const c = Number(cr.confidence || 0);
-                return c < 0.7 || cr.confidence_warning;
-            }).length;
-
-            html += '<div class="ai-dimension-card" id="' + dimId + '">';
-            html += '<div class="ai-dimension-header" onclick="document.getElementById(\'' + dimId + '\').classList.toggle(\'open\')">';
-            html += '<span class="ai-dimension-toggle">\u25B8</span>';
-            
-            html += '<div class="ai-dimension-info"><span class="ai-dimension-label">' + esc(dim.label) + '</span><span class="ai-dimension-desc">' + esc(dim.desc) + '</span></div>';
-            html += '<div class="ai-dimension-bar-track"><div class="ai-dimension-bar-fill" style="width:' + catPct + '%;background:' + tone.color + '"></div></div>';
-            html += '<span class="ai-dimension-score" style="color:' + tone.color + '">' + catTotal.toFixed(1) + '<span class="ai-dimension-max">/' + catMax.toFixed(0) + '</span></span>';
-            if (reviewCount) html += '<span class="ai-dimension-review-badge" title="Items needing manual review">' + reviewCount + '</span>';
-            html += '</div>'; // end header
-
-            // Expandable body: per-criterion breakdown
-            html += '<div class="ai-dimension-body">';
-            items.forEach((cr, i) => {
-                const pct = cr.max_score > 0 ? (Number(cr.score) / Number(cr.max_score) * 100) : 0;
-                const conf = Number(cr.confidence || 0);
-                const crTone = classifyScore(Number(cr.score), Number(cr.max_score || 8));
-                const evId = 'ai-ev-' + dimIdx + '-' + i;
-                const evItems = cr.evidence || [];
-
-                html += '<div class="ai-criterion-row">';
-                html += '<div class="ai-criterion-top">';
-                html += '<span class="ai-criterion-dot" style="background:' + crTone.color + '"></span>';
-                html += '<span class="ai-criterion-name">' + esc(getCriterionLabel(cr.criterion_key)) + '</span>';
-                html += '<span class="ai-criterion-bar-track"><span class="ai-criterion-bar-fill" style="width:' + pct + '%;background:' + crTone.color + '"></span></span>';
-                html += '<span class="ai-criterion-score" style="color:' + crTone.color + '">' + Number(cr.score || 0).toFixed(1) + '/' + Number(cr.max_score || 8).toFixed(0) + '</span>';
-                html += '<span class="ai-criterion-conf" style="color:' + (conf >= 0.7 ? 'var(--score-strong)' : conf >= 0.5 ? 'var(--score-needs-review)' : 'var(--score-concerning)') + '">' + (conf * 100).toFixed(0) + '%</span>';
-                if (evItems.length) {
-                    html += '<span class="ai-evidence-toggle" onclick="document.getElementById(\'' + evId + '\').classList.toggle(\'open\');this.classList.toggle(\'open\')">' + evItems.length + ' evidence</span>';
-                }
-                html += '</div>'; // end criterion-top
-
-                if (cr.remarks) {
-                    html += '<div class="ai-criterion-remark">' + esc(cr.remarks) + '</div>';
-                }
-
-                // Evidence (expandable)
-                if (evItems.length) {
-                    html += '<div id="' + evId + '" class="ai-evidence-body">';
-                    evItems.forEach(e => {
-                        const lines = e.split('\n');
-                        const first = esc(lines[0]);
-                        const rest = lines.slice(1).filter(Boolean).map(l => esc(l));
-                        html += '<div class="ai-evidence-item">' + (rest.length ? '<strong>' + first + '</strong>' + rest.map(r => '<br>' + r).join('') : first) + '</div>';
-                    });
-                    html += '</div>';
-                }
-
-                html += '</div>'; // end ai-criterion-row
-            });
-            html += '</div>'; // end dimension body
-            html += '</div>'; // end dimension card
-
-            dimIdx++;
-        }
-
-        html += '</article>';
-
-        // ================================================================
-        // 8. Footer note
-        // ================================================================
-        html += '<div class="ai-report-footer">';
-        html += '<span>This assessment was generated by an AI evaluation engine. Scores are based on automated analysis of the repository content and should be reviewed by a human evaluator for final grading.</span>';
-        html += '</div>';
-
-        container.innerHTML = html;
     }
-
-    // ---- Existing render() function (preserved, with new tab calls added) ----
 
     function render(d) {
         repository = d.repository;
         const r = repository;
-        const i = r.insights;
-        const e = r.evaluation_data.evaluation || {};
-        const f = e.final || {};
         const ev = r.evaluation_result || {};
-        const er = ev.feedback || f;
-        const score = Number(ev.normalized_to_20 || f.normalized_to_20 || 0);
-        const criteria = ev.criterion_results || [];
-
-        sessionBack.href = `/sessions/${sid}`;
-        var repoName = r.repo_url.split('/').pop();
-        repositoryTitle.textContent = r.roll_number + ' \u00B7 ' + repoName;
-        repositoryUrl.textContent = r.repo_url;
-        (function() {
-            var avatar = document.getElementById('repoAvatar');
-            if (!avatar) return;
-            function getInitials(n) {
-                n = (n || '').replace(/\.git$/i, '');
-                var parts = n.split(/[-_\s]+/).filter(Boolean);
-                if (parts.length >= 2 && parts[0].length > 0 && parts[1].length > 0) return (parts[0][0] + parts[1][0]).toUpperCase();
-                return n.slice(0, 2).toUpperCase() || '?';
-            }
-            function getColor(n) {
-                var colors = ['#6366f1','#8b5cf6','#a855f7','#ec4899','#f43f5e','var(--red)','#f97316','#eab308','#84cc16','#22c55e','#14b8a6','#06b6d4','#3b82f6'];
-                var hash = 0;
-                for (var i = 0; i < (n || '').length; i++) hash = n.charCodeAt(i) + ((hash << 5) - hash);
-                return colors[Math.abs(hash) % colors.length];
-            }
-            var c = getColor(repoName);
-            avatar.textContent = getInitials(repoName);
-            avatar.style.background = c + '26';
-            avatar.style.color = c;
-        })();
-        repositoryStatus.textContent = r.status;
-        repositoryStatus.className = 'status-badge status-' + r.status.toLowerCase();
-        var progressPanel = document.getElementById('evalProgress');
-        var progressLabel = document.getElementById('evalProgressLabel');
-        var progressBar = document.getElementById('evalProgressBar');
-        if (r.status === 'Evaluating') {
-            progressPanel.style.display = 'block';
-            var pct = Number(r.progress_pct) || 0;
-            var step = r.current_step || 'Evaluating';
-            if (progressLabel) progressLabel.textContent = step + ' \u00B7 ' + pct + '%';
-            if (progressBar) progressBar.style.width = pct + '%';
-        } else {
-            progressPanel.style.display = 'none';
-        }
-        repositoryActions.innerHTML =
-            '<a class="secondary-btn" href="' + r.repo_url + '" target="_blank">Open GitHub \u2197</a>' +
-            '<div class="dropdown"><button class="secondary-btn" onclick="this.nextElementSibling.classList.toggle(\'open\')">Actions \u25BE</button>' +
-            '<div class="dropdown-menu"><button id="dropdownEvalButton">Re-evaluate</button>' +
-            '<a href="/sessions/' + sid + '/repositories/' + rid + '/report">Download report</a></div></div>';
-        const dropdownEvalBtn = document.getElementById('dropdownEvalButton');
-        if (dropdownEvalBtn) {
-            dropdownEvalBtn.onclick = () => runEvaluation(true);
-        }
-
-        renderOverviewTab(r, ev, er, criteria);
-        renderCodeQualityTab(ev, er, criteria);
-
-        // ---- New calls: render new tabs ----
+        const er = ev.feedback || ((r.evaluation_data || {}).evaluation || {}).final || {};
+        document.getElementById('repositoryError').hidden = true;
+        renderHeader();
+        renderGradingBanner();
+        renderGradeSummary();
+        renderOverviewTab(r, ev, er, ev.criterion_results || []);
+        renderEvaluationDetailTab(r.evaluation_result);
         renderIngestionTab(r.ingestion);
-        renderEvaluationDetailTab(ev);
         renderCollaborationTab();
-
-        const heroEvalBtn = document.getElementById('heroEvaluateButton');
-        if (heroEvalBtn) {
-            heroEvalBtn.textContent = r.status === 'Completed' ? 'Re-evaluate' : 'Evaluate';
-            heroEvalBtn.onclick = () => runEvaluation(r.status === 'Completed');
-        }
-        const heroRptLink = document.getElementById('heroReportLink');
-        if (heroRptLink) {
-            heroRptLink.href = '/sessions/' + sid + '/repositories/' + rid + '/report';
-            heroRptLink.hidden = r.status !== 'Completed';
-        }
-
     }
-
-    // ---- Preserved load() ----
 
     async function load() {
         try {
             const response = await fetch('/api/sessions/' + sid + '/repositories/' + rid);
-            const d = await response.json();
-            if (!response.ok) throw Error(d.error);
+            const d = await response.json().catch(() => ({}));
+            if (!response.ok) throw Error(d.error || 'This repository could not be loaded.');
             render(d);
+            if (repository.status === 'Evaluating') pollUntilDone();
         } catch (e) {
-            repositoryError.hidden = false;
-            repositoryError.textContent = e.message;
+            const box = document.getElementById('repositoryError');
+            box.hidden = false;
+            box.textContent = e.message + ' Refresh the page to try again.';
         }
     }
 
-    // ---- Preserved runEvaluation() ----
-
-    async function runEvaluation(re) {
-        if (!await confirmAction((re ? 'Re-evaluate' : 'Evaluate') + ' this repository?', 'Repository evaluation')) return;
+    async function runEvaluation(again) {
+        const overrides = (repository.overrides || []).length;
+        const message = again
+            ? 'The AI marks it again and its current scores are replaced' + (overrides ? ', including ' + plural(overrides, 'score') + ' you reviewed' : '') + '. This can’t be undone.'
+            : 'The AI marks it with the session’s rubric. This takes a few minutes; you can leave this page.';
+        if (!await confirmAction(message, (again ? 'Evaluate ' : 'Evaluate ') + repository.roll_number + (again ? ' again?' : '?'))) return;
+        const response = await fetch('/api/sessions/' + sid + '/repositories/' + rid + '/' + (again ? 'reevaluate' : 'evaluate'), { method: 'POST' }).catch(() => null);
+        if (!response || !response.ok) {
+            const d = response ? await response.json().catch(() => ({})) : {};
+            toast(esc(d.error || 'The evaluation could not start. Check the server is running.'), 'error');
+            return;
+        }
         toast('Evaluation started');
-        fetch('/api/sessions/' + sid + '/repositories/' + rid + '/' + (re ? 'reevaluate' : 'evaluate'), { method: 'POST' })
-            .then(function(r) { if (!r.ok) r.json().then(function(d) { toast(d.error || 'Evaluation failed to start', 'error'); }); })
-            .catch(function() {});
+        repository.status = 'Evaluating';
+        renderHeader();
         pollUntilDone();
     }
 
@@ -1258,31 +911,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (window._evalPoll) clearInterval(window._evalPoll);
         window._evalPoll = setInterval(async function() {
             try {
-                var resp = await fetch('/api/sessions/' + sid + '/repositories/' + rid);
-                var d = await resp.json();
-                var status = d.repository && d.repository.status;
-                if (status === 'Completed') {
-                    clearInterval(window._evalPoll);
-                    window._evalPoll = null;
-                    toast('Evaluation completed');
-                    load();
-                } else if (status === 'Failed' || status === 'Error') {
-                    clearInterval(window._evalPoll);
-                    window._evalPoll = null;
-                    toast('Evaluation failed', 'error');
-                    load();
-                } else if (status === 'Evaluating' && d.repository) {
-                    var pct = Number(d.repository.progress_pct) || 0;
-                    var step = d.repository.current_step || 'Evaluating';
-                    var progressPanel = document.getElementById('evalProgress');
-                    var progressLabel = document.getElementById('evalProgressLabel');
-                    var progressBar = document.getElementById('evalProgressBar');
-                    if (progressPanel) progressPanel.style.display = 'block';
-                    if (progressLabel) progressLabel.textContent = step + ' \u00B7 ' + pct + '%';
-                    if (progressBar) progressBar.style.width = pct + '%';
-                    repositoryStatus.textContent = 'Evaluating';
-                    repositoryStatus.className = 'status-badge status-evaluating';
-                }
+                const d = await (await fetch('/api/sessions/' + sid + '/repositories/' + rid)).json();
+                const status = d.repository && d.repository.status;
+                if (status === 'Evaluating') { repository = d.repository; renderHeader(); return; }
+                clearInterval(window._evalPoll);
+                window._evalPoll = null;
+                if (status === 'Completed') toast('Evaluation finished');
+                else if (status === 'Failed') toast('The evaluation failed. See the message at the top of the page.', 'error');
+                render(d);
             } catch (e) {
                 clearInterval(window._evalPoll);
                 window._evalPoll = null;
@@ -1290,31 +926,64 @@ document.addEventListener('DOMContentLoaded', () => {
         }, 3000);
     }
 
-    // ---- Tab switching (re-fetch for data tabs to reflect overrides) ----
+    // ---- Tabs: ARIA tabs pattern, the open tab kept in the URL (?tab=) ----
 
-    document.addEventListener('click', e => {
-        const tab = e.target.dataset.tab;
-        if (!tab) return;
-        const tabs = document.getElementById('repositoryTabs');
-        if (!tabs) return;
-        tabs.querySelectorAll('button').forEach(x => x.classList.toggle('active', x.dataset.tab === tab));
-        document.querySelectorAll('.tab-panel').forEach(x => x.classList.toggle('active', x.id === 'tab-' + tab));
-        if (tab === 'evaluation' || tab === 'overview' || tab === 'quality') {
-            fetch('/api/sessions/' + sid + '/repositories/' + rid)
-                .then(function(r) { return r.json(); })
-                .then(function(d) {
-                    if (!d.repository) return;
-                    repository = d.repository;
-                    var ev = repository.evaluation_result || {};
-                    var er = ev.feedback || {};
-                    var criteria = ev.criterion_results || [];
-                    if (tab === 'evaluation') renderEvaluationDetailTab(ev);
-                    else if (tab === 'overview') renderOverviewTab(repository, ev, er, criteria);
-                    else if (tab === 'quality') renderCodeQualityTab(ev, er, criteria);
-                }).catch(function() {});
-        }
+    const tabList = document.getElementById('repositoryTabs');
+    const TAB_ALIASES = { quality: 'scores', evaluation: 'scores', ingestion: 'files' };
+    function selectTab(name, focus) {
+        name = TAB_ALIASES[name] || name;
+        const button = tabList.querySelector('[data-tab="' + CSS.escape(name) + '"]');
+        if (!button) return;
+        tabList.querySelectorAll('[role="tab"]').forEach(t => {
+            const on = t === button;
+            t.classList.toggle('active', on);
+            t.setAttribute('aria-selected', String(on));
+            t.tabIndex = on ? 0 : -1;
+        });
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
+        if (focus) button.focus();
+        const url = new URL(location.href);
+        if (name === 'overview') url.searchParams.delete('tab'); else url.searchParams.set('tab', name);
+        history.replaceState(null, '', url);
+    }
+    tabList.addEventListener('keydown', e => {
+        const tabs = [...tabList.querySelectorAll('[role="tab"]')];
+        const i = tabs.indexOf(document.activeElement);
+        if (i < 0) return;
+        const next = e.key === 'ArrowRight' ? (i + 1) % tabs.length : e.key === 'ArrowLeft' ? (i - 1 + tabs.length) % tabs.length
+            : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : -1;
+        if (next < 0) return;
+        e.preventDefault();
+        selectTab(tabs[next].dataset.tab, true);
     });
 
+    document.addEventListener('click', e => {
+        const tabTrigger = e.target.closest('[data-tab]');
+        if (tabTrigger && !tabTrigger.closest('#reviewPanel')) {
+            selectTab(tabTrigger.dataset.tab, false);
+            if (!tabTrigger.closest('#repositoryTabs')) document.getElementById('repositoryTabs').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            return;
+        }
+        const run = e.target.closest('[data-run]');
+        if (run) { runEvaluation(run.dataset.run === 'reevaluate'); return; }
+        const category = e.target.closest('.eval-category-header');
+        if (category) {
+            const open = category.parentElement.classList.toggle('open');
+            category.setAttribute('aria-expanded', String(open));
+            return;
+        }
+        const evidence = e.target.closest('.eval-evidence-toggle');
+        if (evidence) {
+            const body = document.getElementById(evidence.getAttribute('aria-controls'));
+            const open = body.classList.toggle('open');
+            evidence.classList.toggle('open', open);
+            evidence.setAttribute('aria-expanded', String(open));
+        }
+    });
+    // The Review tab reports changed scores so the mark and flags above it stay current.
+    document.addEventListener('review-changed', () => load());
+
     // ---- Initialize ----
+    selectTab(new URLSearchParams(location.search).get('tab') || 'overview', false);
     load();
 });

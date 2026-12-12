@@ -33,7 +33,9 @@ from services.evaluation.schemas import (
 )
 from dataclasses import asdict, is_dataclass
 from services.evaluation.score_aggregator import aggregate_scores
+from repositories.criteria import complete_criteria
 from services.evaluation.evidence_router import route_evidence
+from services import assignment_settings
 from services.ingestion_service import IngestionService
 from services.rubric_service import RubricService
 from repositories.ingestion_repository import IngestionRepository
@@ -201,8 +203,12 @@ class EvaluationOrchestrator:
         rubric_version_id: Optional[str] = None,
         force: bool = False,
         progress_callback: Optional[callable] = None,
+        settings: Optional[dict] = None,
     ) -> dict:
         """Run the full evaluation pipeline for a single repository.
+
+        settings: the session's assignment setup (individual/team, AI policy, starter code,
+        deadline, branch). It is told to every agent and produces the assignment checks.
 
         Args:
             repo_url: GitHub repository URL
@@ -217,6 +223,10 @@ class EvaluationOrchestrator:
             dict: Full pipeline result with all agent outputs, scores, feedback
         """
         start_time = time.monotonic()
+        settings = settings if assignment_settings.configured(settings) else None
+        context = assignment_settings.prompt_context(settings)
+        if settings and settings.get("starter_repo_url"):
+            base_repo_url = settings["starter_repo_url"]
         session_dir = self._create_session_dir(session_id, repository_id)
         self.progress_callback = progress_callback
         if self.progress_callback:
@@ -239,6 +249,7 @@ class EvaluationOrchestrator:
                 roll_number=roll_number,
                 base_repo_url=base_repo_url,
                 repository_id=repository_id,
+                settings=settings,
             )
             logger.debug(f"Ingestion returned: status={ingestion_result.get('status')}, "
                   f"has_snapshot={'snapshot' in ingestion_result}, "
@@ -270,6 +281,14 @@ class EvaluationOrchestrator:
                 self.progress_callback(repository_id, 15, "Ingested repository data")
         else:
             snapshot = completed["ingestion"]
+
+        # Files identical to the starter code are not the student's work: keep them out of the evidence.
+        full_snapshot = snapshot
+        unchanged = set((snapshot.get("assignment_signals") or {}).get("starter_unchanged") or [])
+        if unchanged:
+            snapshot = {**snapshot, "files": [f for f in snapshot.get("files", []) if f.get("path") not in unchanged]}
+        if context:
+            snapshot = {**snapshot, "assignment_context": context}
 
         # --- Step 2: Capability Extraction (parallel) ---
         if all(s in completed for s in ["repo_understanding", "code_understanding", "collaboration"]):
@@ -325,13 +344,16 @@ class EvaluationOrchestrator:
 
             for cat, crit in all_criteria:
                 try:
-                    evidence = route_evidence(snapshot, cat["code"], criterion_key=crit["criterion_key"])
+                    evidence = route_evidence(snapshot, cat["code"], criterion_key=crit["criterion_key"],
+                                              criterion_text=f"{crit['name']} {crit.get('description') or ''}")
                     input_data = {
                         "criterion_key": crit["criterion_key"],
                         "category_code": cat["code"],
                         "criterion_name": crit["name"],
+                        "criterion_description": crit.get("description") or "",
                         "max_score": float(crit["max_score"]),
                         "evidence": evidence,
+                        "assignment_context": context,
                     }
                     output_path = self._step_output_path(
                         session_dir, f"criterion_{cat['code']}_{crit['criterion_key']}"
@@ -417,6 +439,7 @@ class EvaluationOrchestrator:
                     if hasattr(aggregated, 'low_confidence_criteria')
                     else []
                 ),
+                "assignment_context": context,
             }
             feedback_result = self._run_agent_with_retry(
                 self.feedback_agent, "FeedbackAgent",
@@ -441,6 +464,10 @@ class EvaluationOrchestrator:
             pipeline_status = "partial"
 
         agg_dict = asdict(aggregated) if is_dataclass(aggregated) else (aggregated or {})
+        # Save every rubric criterion: one whose agent failed is kept as "not evaluated" (scored 0),
+        # so the saved list adds up to the same maximum as the total and can be overridden.
+        criterion_results = complete_criteria(criterion_results, [
+            crit for cat in agg_dict.get("categories", []) for crit in cat.get("criteria", [])])
 
         snapshot_meta = snapshot if isinstance(snapshot, dict) else {}
         if "github_metadata" not in snapshot_meta:
@@ -472,6 +499,7 @@ class EvaluationOrchestrator:
             "failed_agents": self.failed_agents,
             "error": None if pipeline_status == "success" else f"Failed agents: {self.failed_agents}",
             "evaluation_started_at": datetime.now(timezone.utc).isoformat(),
+            "assignment_checks": assignment_settings.checks(settings, full_snapshot),
         }
 
         try:

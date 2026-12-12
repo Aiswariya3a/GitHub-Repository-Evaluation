@@ -1,35 +1,72 @@
-{% extends "base.html" %}{% block content %}<header class="page-heading modern-heading"><div><p class="eyebrow">Audit</p><h1>Audit Log</h1><p class="hero-copy">Complete activity trail across all sessions — review actions, score overrides, and system events.</p></div></header><section class="panel"><div class="panel-header"><div><p class="eyebrow">Activity</p><h2>All audit entries</h2></div><div class="toolbar-group"><select id="actionFilter" class="compact-select"><option value="">All actions</option>{% for a in actions %}<option value="{{ a }}">{{ a | replace('_', ' ') | title }}</option>{% endfor %}</select><select id="sessionFilter" class="compact-select"><option value="">All sessions</option>{% for s in sessions %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></div></div><div id="auditError" class="api-error" hidden></div><div class="table-wrap"><table class="data-table" id="auditTable"><thead><tr><th>Timestamp</th><th>Session</th><th>Repository</th><th>Action</th><th>Performed By</th><th>Details</th></tr></thead><tbody id="auditBody">{% if logs %}{% for entry in logs %}<tr><td class="cell-timestamp">{{ entry.created_at.strftime('%Y-%m-%d %H:%M') if entry.created_at else '—' }}</td><td>{{ entry.session_name }}</td><td><a href="/sessions/{{ entry.session_id }}/repositories/{{ entry.repository_id }}">{{ entry.roll_number or entry.repo_url.split('/')[-1] }}</a></td><td>{% set action_class = 'badge-blue' if entry.action in ('review_started', 'auto_queued') else 'badge-orange' if entry.action == 'score_override' else 'badge-green' if entry.action == 'review_completed' else 'badge-gray' %}<span class="audit-action-badge {{ action_class }}">{{ entry.action | replace('_', ' ') | title }}</span></td><td><span class="performer-badge">{{ entry.performed_by | default('system', true) }}</span></td><td class="cell-details">{% if entry.old_value and entry.new_value %}<span class="audit-old">{{ entry.old_value }}</span> <span class="audit-new">{{ entry.new_value }}</span>{% endif %}{% if entry.reasoning %}<p class="audit-reason-sm">{{ entry.reasoning }}</p>{% endif %}</td></tr>{% endfor %}{% else %}<tr><td colspan="6" class="empty-table">No audit log entries found.</td></tr>{% endif %}</tbody></table></div></section><script>
-document.getElementById('actionFilter')?.addEventListener('change', filterAudit);
-document.getElementById('sessionFilter')?.addEventListener('change', filterAudit);
-async function filterAudit() {
-  var params = new URLSearchParams();
-  var af = document.getElementById('actionFilter').value;
-  var sf = document.getElementById('sessionFilter').value;
-  if (af) params.set('action', af);
-  if (sf) params.set('session_id', sf);
-  try {
-    var r = await fetch('/api/audit?' + params.toString());
-    if (!r.ok) throw new Error('Failed to load');
-    var d = await r.json();
-    var body = document.getElementById('auditBody');
-    if (!d.logs || !d.logs.length) {
-      body.innerHTML = '<tr><td colspan="6" class="empty-table">No matching entries found.</td></tr>';
-    } else {
-      body.innerHTML = d.logs.map(function(entry) {
-        var ts = entry.created_at ? new Date(entry.created_at).toLocaleString() : '—';
-        var repoLink = '/sessions/' + entry.session_id + '/repositories/' + entry.repository_id;
-        var repoName = entry.roll_number || (entry.repo_url || '').split('/').pop();
-        var actionLabel = (entry.action || '').replace(/_/g, ' ').replace(/\b\w/g, function(c) { return c.toUpperCase(); });
-        var actionClass = entry.action === 'review_started' || entry.action === 'auto_queued' ? 'badge-blue' : entry.action === 'score_override' ? 'badge-orange' : entry.action === 'review_completed' ? 'badge-green' : 'badge-gray';
-        var details = '';
-        if (entry.old_value && entry.new_value) details += '<span class="audit-old">' + entry.old_value + '</span> <span class="audit-new">' + entry.new_value + '</span>';
-        if (entry.reasoning) details += '<p class="audit-reason-sm">' + entry.reasoning + '</p>';
-        return '<tr><td class="cell-timestamp">' + ts + '</td><td>' + (entry.session_name || '') + '</td><td><a href="' + repoLink + '">' + repoName + '</a></td><td><span class="audit-action-badge ' + actionClass + '">' + actionLabel + '</span></td><td><span class="performer-badge">' + (entry.performed_by || 'system') + '</span></td><td class="cell-details">' + details + '</td></tr>';
-      }).join('');
-    }
-  } catch(e) {
-    var err = document.getElementById('auditError');
-    if (err) { err.hidden = false; err.textContent = e.message; }
+{% extends "base.html" %}{% block content %}
+<header class="page-heading">
+  <div>
+    <h1>Audit log</h1>
+    <p class="hero-copy">Everything that changed a mark or a review, newest first: who did it, when, and why.</p>
+  </div>
+</header>
+<section class="panel">
+  <div class="panel-header">
+    <h2>Activity</h2>
+    <div class="toolbar-group">
+      <label class="sort-field"><span>Show</span><select id="actionFilter" class="compact-select"><option value="">Everything</option>{% for a in actions %}<option value="{{ a }}">{{ {'auto_queued': 'Sent for review', 'review_started': 'Review started', 'review_completed': 'Review finished', 'score_override': 'Score changed'}.get(a, a | replace('_', ' ') | capitalize) }}</option>{% endfor %}</select></label>
+      <label class="sort-field"><span>Session</span><select id="sessionFilter" class="compact-select"><option value="">All sessions</option>{% for s in sessions %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></label>
+    </div>
+  </div>
+  <div id="auditError" class="api-error" role="alert" hidden></div>
+  <div class="table-wrap"><table class="data-table stack-table" id="auditTable">
+    <thead><tr><th scope="col">When</th><th scope="col">Student</th><th scope="col">Session</th><th scope="col">What happened</th><th scope="col">Who</th><th scope="col">Details</th></tr></thead>
+    <tbody id="auditBody"><tr><td colspan="6" class="empty-table">Loading…</td></tr></tbody>
+  </table></div>
+  <div class="table-foot"><button type="button" class="secondary-btn" id="auditMore" hidden>Show older entries</button></div>
+</section>
+<script>
+(function () {
+  var LABEL = { auto_queued: 'Sent for review', review_started: 'Review started', review_completed: 'Review finished', score_override: 'Score changed' };
+  var TONE = { auto_queued: 'badge-blue', review_started: 'badge-blue', score_override: 'badge-orange', review_completed: 'badge-green' };
+  var REASON = { low_confidence: 'the AI was unsure', assignment_check: 'an assignment check', manual_override: 'an instructor', random_sample: 'a random spot check' };
+  var body = document.getElementById('auditBody'), more = document.getElementById('auditMore'), offset = 0;
+  function num(v) { var n = Number(v); return isNaN(n) ? esc(v) : (Math.round(n * 10) / 10).toString(); }
+  function details(e) {
+    var out = '';
+    if (e.action === 'score_override') out += '<span class="audit-change">' + num(e.old_value) + ' → <strong>' + num(e.new_value) + '</strong></span>';
+    else if (e.action === 'auto_queued' && e.new_value) out += 'Because of ' + esc(REASON[e.new_value] || e.new_value.replace(/_/g, ' '));
+    var why = String(e.reasoning || '').replace(/^Auto-queued:\s*/, '');
+    if (why) out += '<p class="audit-reason-sm">' + esc(why) + '</p>';
+    return out || '<span class="muted">—</span>';
   }
-}
+  function row(e) {
+    var who = e.performed_by === 'system' ? 'The app' : (e.performed_by_name || 'An instructor');
+    return '<tr><td data-label="When" class="cell-timestamp">' + (e.created_at ? window.date(e.created_at) : '—') + '</td>' +
+      '<th scope="row" data-label="Student"><a href="/sessions/' + esc(e.session_id) + '/repositories/' + esc(e.repository_id) + '">' + esc(e.roll_number || (e.repo_url || '').split('/').pop()) + '</a></th>' +
+      '<td data-label="Session">' + esc(e.session_name || '') + '</td>' +
+      '<td data-label="What happened"><span class="audit-action-badge ' + (TONE[e.action] || 'badge-gray') + '">' + esc(LABEL[e.action] || String(e.action).replace(/_/g, ' ')) + '</span></td>' +
+      '<td data-label="Who">' + esc(who) + '</td>' +
+      '<td data-label="Details" class="cell-details">' + details(e) + '</td></tr>';
+  }
+  async function load(append) {
+    var params = new URLSearchParams();
+    var af = document.getElementById('actionFilter').value, sf = document.getElementById('sessionFilter').value;
+    if (af) params.set('action', af);
+    if (sf) params.set('session_id', sf);
+    offset = append ? offset + 50 : 0;
+    params.set('offset', offset);
+    try {
+      var r = await fetch('/api/audit?' + params.toString());
+      if (!r.ok) throw new Error('The audit log could not be loaded.');
+      var d = await r.json();
+      var html = (d.logs || []).map(row).join('');
+      if (append) body.insertAdjacentHTML('beforeend', html);
+      else body.innerHTML = html || '<tr><td colspan="6" class="empty-table">Nothing matches these filters.</td></tr>';
+      more.hidden = !d.more;
+      document.getElementById('auditError').hidden = true;
+    } catch (e) {
+      var err = document.getElementById('auditError'); err.hidden = false; err.textContent = e.message + ' Refresh the page to try again.';
+    }
+  }
+  document.getElementById('actionFilter').addEventListener('change', function () { load(false); });
+  document.getElementById('sessionFilter').addEventListener('change', function () { load(false); });
+  more.addEventListener('click', function () { load(true); });
+  load(false);
+})();
 </script>{% endblock %}

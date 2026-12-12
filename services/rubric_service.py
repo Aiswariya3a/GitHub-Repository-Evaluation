@@ -13,7 +13,7 @@ class RubricService:
     def duplicate(self,version_id,name=None):
         source=self.get_version(version_id)
         if not source:raise LookupError("Rubric not found.")
-        categories=[{"code":c["code"],"name":c["name"],"criteria":[{"key":x["criterion_key"],"name":x["name"],"max_score":float(x["max_score"])} for x in c["criteria"]]} for c in source["categories"]]
+        categories=[{"code":c["code"],"name":c["name"],"criteria":[{"key":x["criterion_key"],"name":x["name"],"description":x.get("description") or "","max_score":float(x["max_score"])} for x in c["criteria"]]} for c in source["categories"]]
         return self.repository.create(name or f"{source['name']} Copy",source["description"],categories,version_id)
     def update(self,rubric_id,name,description,categories):return self.repository.new_version(rubric_id,name,description,categories)
     def archive(self,rubric_id,value=True):return self.repository.archive(rubric_id,value)

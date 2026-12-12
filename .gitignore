@@ -15,6 +15,7 @@ repos/
 snapshots/
 evaluations/
 student_reports/
+backups/
 data/
 *.csv
 *.pdf

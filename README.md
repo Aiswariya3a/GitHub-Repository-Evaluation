@@ -81,6 +81,53 @@ and admin login. To keep the same secret key (so people stay signed in), copy
 `FLASK_SECRET_KEY` across by hand. `pg_dump` must be at least as new as the
 old machine's PostgreSQL; `doctor` shows which one it found.
 
+### Desktop installer (Windows)
+
+To give the app to someone as a program they install, build a setup file:
+
+```bat
+installer\build.cmd
+```
+
+It packs the app with PyInstaller, bundles PostgreSQL 16 from this machine and
+writes `installer\output\RepoEval-Setup-<version>.exe` (about 50 MB) with
+[Inno Setup](https://jrsoftware.org/isinfo.php). Set the project up first
+(`setup.cmd`) and install Inno Setup 6 once with
+`winget install JRSoftware.InnoSetup`. Copy that one file to another Windows 10/11 computer
+and run it:
+
+- it installs for the current user, so no administrator password is needed,
+  and offers to install Git and Ollama with winget if they're missing
+- each installed copy has its own database in `%LOCALAPPDATA%\RepoEval`,
+  created on first run with a random password; nothing is shared between
+  computers
+- the app opens in its own window, already signed in as its owner
+- the first start downloads the AI models (a few GB), with progress shown in
+  the window title
+
+The installer code lives in `installer/` and doesn't change the app itself. See
+[installer/README.md](installer/README.md) for details.
+
+## Documents in submissions
+
+Besides code, ingestion collects the documents students submit: README files,
+Markdown and text, PDF reports, Word (`.docx`), PowerPoint (`.pptx`),
+spreadsheets and images. Their text is read and given to the AI for criteria
+that are about documents:
+
+- the built-in README and documentation criteria
+- any criterion whose name or "What should the AI check?" description
+  mentions a README, report, PDF, Word file, slides, screenshots, diagrams and
+  so on, for example "A PDF report in docs/ explaining the design"
+
+A document the criterion names is shown to the AI first. Images are listed by
+name, folder and size only, because the local models can't see pictures. Files
+identical to the session's starter code are labelled as not the student's work.
+Configuration files such as `requirements.txt` aren't treated as documents.
+
+Repositories evaluated before this was added keep their marks until they are
+evaluated again.
+
 ## Requirements
 
 Installed by the setup when missing:
@@ -136,6 +183,7 @@ config/             language/extension map used during ingestion
 scripts/            bootstrap.py (setup), manage.py (doctor/backup/restore/test), SQLite migration
 setup.*, run.*,     launchers: .sh for macOS/Linux/Git Bash, .cmd for Windows
 manage.*
+installer/          Windows desktop installer (launcher, PyInstaller spec, Inno Setup script)
 docs/               reference material (course rubric)
 tests/, e2e/        unit and browser tests
 ```
